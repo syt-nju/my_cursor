@@ -84,6 +84,7 @@ Commands map to skills and are invocable as slash commands in both tools.
 | `/download-paper` | deepxiv-cli |
 | `/read-paper` | deepxiv-cli |
 | `/select-paper` | deepxiv-cli |
+| `/wiki-digest` | karpathy-llm-wiki |
 | `/blog-to-html` | — (paper/blog → visual HTML) |
 | `/publish-visual-reading` | — (push to syt-nju.github.io) |
 
