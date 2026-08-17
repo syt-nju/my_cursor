@@ -1,0 +1,9 @@
+# Local-only skill with internal proxy details — do not push
+.agent/skills/tencent-proxy/
+
+# Local-only MCP acceptance skill and service integration
+.agent/skills/mcp-tool-acceptance/
+
+# Local Zhihu Access Secret — never commit
+.agent/skills/zhihu/.access_secret
+
