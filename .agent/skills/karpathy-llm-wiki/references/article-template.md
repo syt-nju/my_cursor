@@ -15,11 +15,11 @@ raw:
 
 ## Overview
 
-{A concise synthesis of the article.}
+{A concise synthesis of the article. Link field terms to the page or heading that defines them.}
 
 ## {Body section}
 
-{Grounded knowledge compiled from the linked raw files.}
+{Grounded knowledge compiled from the linked raw files. Stable claims link both to the unpacking page and to the original source URL.}
 
 > **Status: Disputed**
 > {Optional explanation of conflicting claims with source attribution.}
