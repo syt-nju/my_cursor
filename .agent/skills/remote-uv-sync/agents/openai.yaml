@@ -1,0 +1,4 @@
+interface:
+  display_name: "Remote uv Sync"
+  short_description: "Safely sync and validate uv environments over SSH"
+  default_prompt: "Use $remote-uv-sync to copy local uv environments to a remote GPU host and verify them."

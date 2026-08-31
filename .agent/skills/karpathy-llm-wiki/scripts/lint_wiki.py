@@ -112,6 +112,21 @@ def check_internal_links(root, article, body):
     return issues
 
 
+def check_math_delimiters(article, body):
+    issues = []
+    if re.search(r"\\[\[(]", body):
+        issues.append(
+            f"{article}: use $...$ / $$...$$ for MathJax; Kramdown strips \\[ and \\("
+        )
+    for line in body.splitlines():
+        if "{#" in line and not re.match(r"^#{1,6} .+", line):
+            issues.append(
+                f"{article}: put {{#id}} only on heading lines; inline **term** {{#id}} renders as text"
+            )
+            break
+    return issues
+
+
 def lint_wiki(root):
     root = Path(root)
     wiki_root = root / "_wiki"
@@ -161,7 +176,25 @@ def lint_wiki(root):
         issues.extend(raw_issues)
         issues.extend(check_evidence(relative, body, raw_files))
         issues.extend(check_internal_links(root, relative, body))
+        issues.extend(check_math_delimiters(relative, body))
 
+    issues.extend(lint_proof_indexes(root))
+    return issues
+
+
+def lint_proof_indexes(root):
+    issues = []
+    proofs_root = root / "_data" / "wiki_proofs"
+    if not proofs_root.is_dir():
+        return issues
+
+    for path in sorted(proofs_root.glob("*.yml")):
+        relative = path.relative_to(root)
+        try:
+            yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as error:
+            LOGGER.error("Failed to parse %s: %s", relative, error)
+            issues.append(f"{relative}: invalid YAML ({error})")
     return issues
 
 

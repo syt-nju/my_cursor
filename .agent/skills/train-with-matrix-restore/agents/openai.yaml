@@ -1,0 +1,4 @@
+interface:
+  display_name: "Train with Matrix Restore"
+  short_description: "Safely pause GPU matrix load, train, then restore it"
+  default_prompt: "Use $train-with-matrix-restore to run a GPU training script safely and restore the Matrix workload afterward."
