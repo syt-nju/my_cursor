@@ -1,6 +1,6 @@
 ---
 name: wecomcli-smartsheet
-description: 企业微信智能表格内容操作技能——专注于智能表格（smartsheet）的数据、结构与样式管理：读取表结构与记录、管理子表/字段/记录/视图/图表，以及修改行列样式（填色/高亮）；记录新增或更新遇到 851003 / no authority 时通过 Webhook 兜底写入。触发条件：用户提到智能表格、企微表格、smartsheet 的内容操作或样式修改，或链接形如 https://doc.weixin.qq.com/smartsheet/s3_xxx。企业微信表格分为「智能表格」和「在线表格」两种类型，本文档介绍的是智能表格的相关技能。智能表格包含子表（sheet）、视图（view）、字段/列（field），每条记录（record）以 `record_id` 作为主键，结构类似关系型数据库。当用户未明确说明使用「在线表格」时，一律默认使用功能更强大的智能表格（本技能）。
+description: 企业微信表格的默认操作技能，负责智能表格（smartsheet）的创建与导入，以及数据、结构、视图、图表和样式管理；记录写入遇到 851003 / no authority 时支持 Webhook 兜底。用户泛化提到“表格”“企微表格”“Excel 表格”“建表”“导入 CSV/Excel 为表格”而未明确类型时，必须默认使用本技能；提到智能表格、smartsheet，或提供 https://doc.weixin.qq.com/smartsheet/s3_xxx 链接时也使用本技能。只有用户显式指定“在线表格”“传统在线表格”“普通在线表格”，提供 /sheet/ 链接，明确要求使用 sheet，或上游已确认文档类型为 sheet 时，才改用 wecomcli-sheet。
 metadata:
   requires:
     bins: ["wecom-cli"]
@@ -24,6 +24,7 @@ metadata:
 - 图表类型定义及操作
 - 用户从零开始建表，需要参考模版结构和字段设计
 - 创建或导入智能表格
+- 用户只说“表格”“企微表格”“Excel 表格”“建表”或“导入 CSV/Excel 为表格”，未明确表格类型
 
 ### 不适用
 
@@ -34,7 +35,10 @@ metadata:
 
 ### 易混淆场景路由
 
-- 用户明确指定 `在线表格` 或链接含 `/sheet/` → 转交 `wecomcli-sheet` 技能
+- **默认规则**：未明确表格类型时一律使用本技能；不得因为用户提到 Excel / CSV 文件格式而改用 `wecomcli-sheet`
+- 用户显式指定“在线表格”“传统在线表格”或“普通在线表格” → 转交 `wecomcli-sheet`
+- 链接含 `/sheet/`、用户明确要求使用 `sheet`，或上游结果已确认 `doc_type=sheet` / `type=sheet` → 转交 `wecomcli-sheet`
+- 链接含 `/smartsheet/`、文档标识以 `s3_` 开头，或用户明确说“智能表格” → 留在本技能
 
 ## 安全约束
 

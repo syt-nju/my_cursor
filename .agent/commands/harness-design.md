@@ -10,9 +10,9 @@ The command manages three markdown files by default:
 
 Use these filenames unless the user explicitly asks for different names or the repository already has equivalent docs. If equivalent docs exist, confirm the mapping once, then use that mapping consistently for the rest of the session.
 
-## Required Skill: karparthy-guideline
+## Required Skill: karpathy-guidelines
 
-This command MUST follow the `karparthy-guideline` skill (`.cursor/skills/karparthy-guideline/SKILL.md`) throughout every phase: requirements gathering, framework design, implementation, and verification. Read the skill on entry and keep its principles active.
+This command MUST follow the `karpathy-guidelines` skill (`.cursor/skills/karpathy-guidelines/SKILL.md`) throughout every phase: requirements gathering, framework design, implementation, and verification. Read the skill on entry and keep its principles active.
 
 Apply it as follows:
 
@@ -21,7 +21,7 @@ Apply it as follows:
 - **Surgical changes**: every edit must trace directly to a confirmed feature. Do not "improve" adjacent code, refactor unrelated areas, or change style.
 - **Goal-driven execution**: convert each feature into verifiable acceptance criteria before implementing, and loop until those criteria are met.
 
-Feature verification (the **Subagent Verification** step below) must explicitly check the implementation against these principles, not just functional correctness. If an implementation passes acceptance criteria but violates karparthy-guideline (overcomplicated, speculative, or out-of-scope edits), treat it as a verification failure and iterate.
+Feature verification (the **Subagent Verification** step below) must explicitly check the implementation against these principles, not just functional correctness. If an implementation passes acceptance criteria but violates karpathy-guidelines (overcomplicated, speculative, or out-of-scope edits), treat it as a verification failure and iterate.
 
 ## Operating Modes
 
@@ -150,9 +150,9 @@ Ask the subagent to report:
 - observed behavior versus expected behavior
 - bugs, risks, or surprising side effects
 - minimal reproduction steps for any failure
-- **karparthy-guideline violations** (see below). Treat any clear violation as a fail or partial, even when functional behavior matches the acceptance criteria.
+- **karpathy-guidelines violations** (see below). Treat any clear violation as a fail or partial, even when functional behavior matches the acceptance criteria.
 
-karparthy-guideline checks the verifier must perform on the changed code:
+karpathy-guidelines checks the verifier must perform on the changed code:
 
 - **Simplicity**: is the implementation the minimum code that satisfies the acceptance criteria? Flag speculative features, unused configurability, premature abstraction, or 200 lines where 50 would do.
 - **Surgical scope**: does every changed line trace to this feature? Flag drive-by refactors, unrelated style or comment changes, or edits to files that did not need to change.
@@ -172,13 +172,13 @@ You may read the repository and run these checks:
 
 Do not modify files. Exercise the feature from the user's point of view and avoid relying on implementation details.
 
-Also review the changed code against the karparthy-guideline skill (`.cursor/skills/karparthy-guideline/SKILL.md`). Specifically check:
+Also review the changed code against the karpathy-guidelines skill (`.cursor/skills/karpathy-guidelines/SKILL.md`). Specifically check:
 - Simplicity: minimum code, no speculative scope or unused abstractions.
 - Surgical scope: every changed line traces to this feature; no drive-by refactors or unrelated edits.
 - Surfaced assumptions: non-obvious decisions are documented or raised as open questions.
 - Cleanup: imports/helpers orphaned by this change are removed; pre-existing dead code is left alone.
 
-Report pass/fail/partial, commands run, observed versus expected behavior, any bugs or risks, and any karparthy-guideline violations (with file and line references). Treat clear violations as fail or partial even if functional behavior matches.
+Report pass/fail/partial, commands run, observed versus expected behavior, any bugs or risks, and any karpathy-guidelines violations (with file and line references). Treat clear violations as fail or partial even if functional behavior matches.
 ```
 
 ### Commit Rules

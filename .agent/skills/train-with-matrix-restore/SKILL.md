@@ -1,18 +1,33 @@
 ---
 name: train-with-matrix-restore
-description: Safely run a long GPU training job while pausing and later restoring a Matrix/GPU-warmer workload. Use when asked to inspect GPU occupancy, automatically stop GPU processes whose full command line identifies them as matrix workloads, request confirmation before stopping any other GPU process, launch a training shell script, verify the first optimizer step, and guarantee Matrix restart after training exits.
+description: Execute one host's Matrix-safe training lifecycle: inspect GPU occupancy, pause identified Matrix/GPU-warmer workloads, run the training wrapper, and restore Matrix on every exit path. Use for local training preparation and execution, including training-time GPU release; cross-IP pool selection, environment transfer, and multi-host topology belong to remote-gpu-training.
 ---
 
 # Train with Matrix Restore
 
 Use `scripts/run_training_with_matrix_restore.sh` for deterministic process handling.
 
+## Execution boundary
+
+This skill owns one host's GPU decision, Matrix pause/restart data, durable
+training wrapper, first-step verification, and exit status. When
+`$remote-gpu-training` invokes it, use the host-specific command, GPU
+allocation, launcher inputs, and run-state paths supplied by that orchestrator.
+
+Do not select a cross-IP pool, copy environments, create a multi-host topology,
+or coordinate ranks here. Use `$remote-gpu-training` for those responsibilities
+and `$remote-uv-sync` for existing-environment transfer.
+
 ## Workflow
 
 1. Inspect all GPU compute PIDs with `nvidia-smi`.
-2. Resolve each PID's full command line and process tree.
-3. If every occupying workload clearly contains `matrix` (case-insensitive), stop only those process groups. Record the exact command, working directory, and relevant environment before stopping when it will be used for restoration.
-4. If any occupying workload does not clearly contain `matrix`, show its PID, GPU memory, command, and owner. Ask the user before killing it. Do not launch training until the GPUs are free.
+2. Resolve each PID's owner, full command line, process group, working
+   directory, and process tree.
+3. If every occupying workload clearly contains `matrix` (case-insensitive), stop only those process groups. The standard warmer is `matrix_gpu_warmer.py`. Record the exact command, working directory, and relevant environment before stopping when it will be used for restoration.
+4. If any occupying workload does not clearly contain `matrix`, show its PID,
+   GPU memory, owner, and complete command. Obtain approval for the exact PID or
+   process group before stopping it; vague authorization such as "kill all" is
+   insufficient. Do not launch training while the decision is pending.
 5. Select the Matrix restart behavior:
    - Prefer a user-provided restart command.
    - Otherwise, when an active Matrix process was captured, replay its recorded launch command.
@@ -29,6 +44,8 @@ Use `scripts/run_training_with_matrix_restore.sh` for deterministic process hand
 - Match `matrix` against the resolved target command, not the current grep/inspection shell.
 - Stop process groups gracefully with `TERM`; use `KILL` only after a timeout.
 - Never kill a non-Matrix GPU process without explicit user approval.
+- Training-time GPU release must stay in this Matrix-aware lifecycle; do not
+  hand it off to `$kill-gpu`.
 - Do not claim the first step completed from initialization, dataset mapping, eval step 0, or model loading.
 - Preserve existing user changes in the repository.
 - Quote all paths and commands.

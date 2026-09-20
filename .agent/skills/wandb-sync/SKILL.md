@@ -5,8 +5,9 @@ description: 追踪并持续同步 wandb offline run 到云端。当用户要求
 
 # wandb 离线 run 同步
 
-常驻进程按固定间隔扫描指定项目下最新的 N 个 offline run 并 `wandb sync`，
-新开的 run 会在下一轮自动纳入，不需要重启。
+常驻进程按固定间隔扫描指定项目下最新的 N 个 offline run 并 `wandb sync`；
+也可扫描整个 wandb 根目录，全局只追踪最新 N 个。新开的 run 会在下一轮自动纳入，
+不需要重启。
 
 脚本随本 skill 分发，在 `scripts/` 下，无需依赖外部仓库：
 
@@ -31,6 +32,7 @@ cp .env.local.example .env.local && chmod 600 .env.local
 cd "$SKILL/scripts"
 
 ./wandb_sync.sh start opd distill    # 启动（不带项目名则默认 opd distill）
+WANDB_LATEST=5 ./wandb_sync.sh start --all  # 整个根目录全局最新 5 个
 ./wandb_sync.sh status opd distill   # 是否在跑 + 最近 5 行日志
 ./wandb_sync.sh log opd distill      # 最近 40 行；带 -f 跟随输出
 ./wandb_sync.sh stop opd distill     # 停止
@@ -40,13 +42,16 @@ cd "$SKILL/scripts"
 顺序不影响（`opd distill` 与 `distill opd` 等价，内部按排序归一）。
 `-f` 放在哪个位置都识别。
 
+全局模式的四个子命令都传 `--all`。它会动态发现 `$WANDB_BASE/*/wandb/`
+下的项目，并在所有项目之间只选最新 N 个 run；实例名固定为 `all`。
+
 ## 调参
 
 通过环境变量覆盖，只在 `start` 时生效：
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
-| `WANDB_LATEST` | 3 | 每个项目追踪最新几个 run |
+| `WANDB_LATEST` | 3 | 普通模式为每项目数量；`--all` 为全局总数 |
 | `WANDB_WORKERS` | 6 | 并发同步线程数 |
 | `WANDB_INTERVAL` | 60 | 每轮重新扫描间隔（秒） |
 | `WANDB_BASE` | `.../yutengshen/wandb` | wandb 根目录 |

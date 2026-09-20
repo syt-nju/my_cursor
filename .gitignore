@@ -7,3 +7,8 @@
 # Local Zhihu Access Secret — never commit
 .agent/skills/zhihu/.access_secret
 
+# Local agent runtime artifacts
+.agent/worktrees/
+__pycache__/
+*.py[cod]
+

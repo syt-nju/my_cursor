@@ -1,6 +1,6 @@
 ---
 name: wecomcli-sheet
-description: 企业微信在线表格文档管理：新建在线表格、导入 CSV/Excel 为在线表格、读取表格信息与数据、修改表格内容、追加行数据、子表管理。当用户提到'表格'、'在线表格'、'excel表格'这些关键词触发，或链接形如 https://doc.weixin.qq.com/sheet/xxx 时触发。文档公共操作请使用 wecomcli-doc-manage；doc文档操作请使用 wecomcli-doc；智能表格内容 CRUD 请使用 wecomcli-smartsheet。
+description: 企业微信传统在线表格（sheet）文档管理：新建在线表格、导入 CSV/Excel 为在线表格、读取和修改内容、追加行及管理子表。仅当用户显式指定“在线表格”“传统在线表格”“普通在线表格”，提供 https://doc.weixin.qq.com/sheet/xxx 链接，明确要求使用 sheet，或上游已确认文档类型为 sheet 时触发。泛化的“表格”“企微表格”“Excel 表格”“建表”“导入 CSV/Excel 为表格”请求不得触发本技能，默认使用 wecomcli-smartsheet。文档公共操作请使用 wecomcli-doc-manage。
 metadata:
   requires:
     bins: ["wecom-cli"]
@@ -10,18 +10,23 @@ metadata:
 
 > 执行任何 `wecom-cli` 命令前，必须先读取并完成 `wecomcli-shared` 技能的公共前置检查。
 
-资源型 skill，负责在线表格（`sheet`）的新建、导入与内容读写及子表管理。
+资源型 skill，仅负责已明确为传统在线表格（`sheet`）的新建、导入、内容读写及子表管理。
 
 ## 适用范围
 
 ### 适用
 
-- 新建 / 导入企微在线表格
+- 用户显式指定“在线表格”“传统在线表格”或“普通在线表格”
+- 用户提供 `https://doc.weixin.qq.com/sheet/...` 链接
+- 用户明确要求使用 `sheet`，或上游结果已确认 `doc_type=sheet` / `type=sheet`
+- 在上述前提下新建 / 导入企微在线表格
 - 读取 / 修改 / 追加在线表格内容
 - 添加 / 删除在线表格子表
 
 ### 不适用
 
+- 用户只泛化提到“表格”“企微表格”“Excel 表格”“建表”或“导入 CSV/Excel 为表格”，未明确要求传统在线表格 → 默认改用 `wecomcli-smartsheet`
+- CSV / Excel 只是输入文件格式，不构成传统在线表格信号；未明确目标类型时仍改用 `wecomcli-smartsheet`
 - 搜索文档 / 修改文档权限 / 重命名 / 加成员 → 改用 `wecomcli-doc-manage`
 - 用户给的链接是 `https://doc.weixin.qq.com/smartsheet/...` → 改用 `wecomcli-smartsheet`
 - 若遇到的 `docid` 以 `s3` 开头（形如 `s3_xxxx`）→ 改用 `wecomcli-smartsheet`

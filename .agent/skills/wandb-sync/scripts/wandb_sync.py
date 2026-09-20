@@ -8,6 +8,7 @@ import concurrent.futures
 import datetime as dt
 import fcntl
 import os
+import re
 import subprocess
 import sys
 import time
@@ -16,6 +17,7 @@ from pathlib import Path
 
 DEFAULT_BASE = Path("/apdcephfs_tj5/share_303697531/yutengshen/wandb")
 DEFAULT_PROJECTS = ("opd", "distill")
+RUN_TIMESTAMP = re.compile(r"^(?:offline-)?run-(\d{8}_\d{6})-")
 
 
 def log(message: str) -> None:
@@ -31,9 +33,26 @@ def newest_runs(base: Path, project: str, limit: int) -> list[Path]:
         for path in wandb_dir.glob(pattern)
         if path.is_dir()
     ]
-    # W&B directory names begin with run type followed by YYYYMMDD_HHMMSS,
-    # so lexical ordering reliably selects the newest runs.
-    return sorted(set(candidates), key=lambda path: path.name, reverse=True)[:limit]
+    return sorted(set(candidates), key=run_sort_key, reverse=True)[:limit]
+
+
+def run_sort_key(path: Path) -> tuple[str, float, str]:
+    match = RUN_TIMESTAMP.match(path.name)
+    return (match.group(1) if match else "", path.stat().st_mtime, path.name)
+
+
+def newest_runs_all(base: Path, limit: int) -> list[tuple[str, Path]]:
+    candidates = [
+        (project_dir.name, run_dir)
+        for project_dir in base.iterdir()
+        if project_dir.is_dir()
+        for pattern in ("offline-run-*", "run-*")
+        for run_dir in (project_dir / "wandb").glob(pattern)
+        if run_dir.is_dir()
+    ]
+    return sorted(
+        set(candidates), key=lambda item: run_sort_key(item[1]), reverse=True
+    )[:limit]
 
 
 def sync_run(project: str, run_dir: Path, entity: str | None) -> tuple[str, int]:
@@ -72,6 +91,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--base", type=Path, default=DEFAULT_BASE)
     parser.add_argument("--projects", nargs="+", default=list(DEFAULT_PROJECTS))
+    parser.add_argument(
+        "--all-projects",
+        action="store_true",
+        help="discover projects below --base and track the latest runs globally",
+    )
     parser.add_argument("--latest", type=int, default=3)
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--workers", type=int, default=6)
@@ -80,7 +104,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lock-file", type=Path, default=None)
     args = parser.parse_args()
     if args.lock_file is None:
-        args.lock_file = Path(f"/tmp/wandb_sync_{'-'.join(sorted(args.projects))}.lock")
+        slug = "all" if args.all_projects else "-".join(sorted(args.projects))
+        args.lock_file = Path(f"/tmp/wandb_sync_{slug}.lock")
     return args
 
 
@@ -107,20 +132,32 @@ def main() -> int:
 
     entity = os.environ.get("WANDB_ENTITY")
     log(
-        f"tracker pid={os.getpid()} base={args.base} projects={args.projects} "
+        f"tracker pid={os.getpid()} base={args.base} "
+        f"projects={'(all)' if args.all_projects else args.projects} "
         f"latest={args.latest} interval={args.interval}s workers={args.workers} "
         f"entity={entity or '(wandb default)'}"
     )
 
     while True:
         jobs: list[tuple[str, Path]] = []
-        for project in args.projects:
-            runs = newest_runs(args.base, project, args.latest)
+        if args.all_projects:
+            jobs = newest_runs_all(args.base, args.latest)
             log(
-                f"{project}: found {len(runs)}/{args.latest} run(s): "
-                + (", ".join(run.name for run in runs) if runs else "(none)")
+                f"all projects: found {len(jobs)}/{args.latest} run(s): "
+                + (
+                    ", ".join(f"{project}/{run.name}" for project, run in jobs)
+                    if jobs
+                    else "(none)"
+                )
             )
-            jobs.extend((project, run) for run in runs)
+        else:
+            for project in args.projects:
+                runs = newest_runs(args.base, project, args.latest)
+                log(
+                    f"{project}: found {len(runs)}/{args.latest} run(s): "
+                    + (", ".join(run.name for run in runs) if runs else "(none)")
+                )
+                jobs.extend((project, run) for run in runs)
 
         if jobs:
             with concurrent.futures.ThreadPoolExecutor(

@@ -1,200 +1,65 @@
 ---
 name: deepxiv-trending-digest
-description: Summarize recent hot academic papers using deepxiv trending, brief, head, and section reads, then produce a markdown digest highlighting what each paper is about and which papers deserve deeper reading.
+description: "Create a concise digest of recent trending or hot academic papers, screen the trending list, summarize each selected paper, and recommend the most worthwhile deep reads. Use only for hot-paper roundups, trending-paper summaries, weekly/recent digests, or recommendation reports based on DeepXiv trending results; do not use for general paper lookup or baseline/comparison tables."
 ---
 
 # DeepXiv Trending Digest
 
-Use this skill when the user wants a recent hot-paper roundup, trending paper summary, weekly paper digest, or a markdown report based on DeepXiv trending papers.
+Turn DeepXiv trending results into a skimmable, evidence-labeled digest with selective deeper reading and explicit recommendations.
 
-## Goal
+## Dependency and boundary
 
-Turn recent DeepXiv trending papers into a concise markdown digest:
+Use `deepxiv-cli` as the source of truth for DeepXiv command syntax and semantics. Follow this retrieval sequence:
 
-1. Find currently hot papers with `deepxiv trending`
-2. Brief each candidate with `deepxiv paper <id> --brief`
-3. Select the most promising papers for deeper inspection
-4. Inspect structure with `deepxiv paper <id> --head`
-5. Read only the most relevant sections with `deepxiv paper <id> --section ...`
-6. Write a clean `.md` summary with recommendations
+`trending` → `paper --brief` → selected `paper --head` → selected `paper --section`
 
-## Default Workflow
+Do not duplicate or reinterpret CLI options here. If installed behavior is uncertain, check `deepxiv <command> --help`. Do not use this workflow for general literature search or baseline comparison.
 
-### 1. Pull trending papers
+## Workflow
 
-Start with a small, recent set unless the user asks otherwise.
+1. Choose the requested trending window and item count. When unspecified, use the current CLI defaults or a manageable seven-day, ten-paper first pass.
+2. Fetch trending results as JSON for reliable screening.
+3. Brief every retained candidate before deeper reading.
+4. Rank candidates by relevance to the user, novelty, practical or research significance, strength of the stated result, code availability, and apparent momentum.
+5. Select only the strongest one to three papers for deeper inspection.
+6. Use `--head` to identify high-value sections, then read at most one or two sections per selected paper unless the user asks for a deep dive.
+7. Distinguish paper claims from your assessment and label the evidence depth for every recommendation.
 
-```bash
-deepxiv trending --days 7 --limit 10 --json
-```
+Keep an interesting paper in the digest even when it does not merit deeper reading. Do not equate popularity with quality, and do not treat an unverified claim from a brief as established evidence.
 
-Default heuristics:
-- Use `--days 7` for "recent hot papers"
-- Use `--limit 10` for a manageable first pass
-- If the user asks for a broader roundup, use `--days 14` or `--days 30`
+## Selection and recommendation contract
 
-### 2. Brief every candidate
+For each paper, capture when available:
 
-For each selected arXiv ID, fetch a brief first:
+- title, paper identifier, and publication date
+- concise statement of what it does
+- why it may matter
+- code URL or code availability
+- notable result or caveat
+- evidence checked: brief, head metadata, or named sections
+- recommendation: `Yes`, `Maybe`, or `No`, with one reason
 
-```bash
-deepxiv paper <arxiv_id> --brief
-```
+Prefer deeper inspection when the contribution is unclear, a result sounds unusually strong, the method is central to the user's interests, or limitations affect the recommendation. Skip deeper reading when the brief is sufficient or the paper is incremental, out of scope, or weakly supported.
 
-Capture:
-- title
-- arXiv ID
-- publish date
-- keywords
-- TLDR
-- citations if present
-- GitHub URL if present
+## Output contract
 
-Do not jump to full text yet. `--brief` is the default screening step.
-
-### 3. Rank for deeper reading
-
-After reading briefs, choose the top 1-3 papers for deeper inspection.
-
-Use signals like:
-- strong novelty or surprising result
-- practical relevance
-- likely user interest
-- unusually clear contribution
-- useful code release
-- especially strong social or research momentum
-
-If a paper sounds incremental, unclear, or out of scope, keep it in the digest but skip deep reading.
-
-### 4. Inspect paper structure
-
-For the chosen papers:
-
-```bash
-deepxiv paper <arxiv_id> --head
-```
-
-Use `--head` to decide whether to drill down and which section matters most.
-
-Look for sections such as:
-- Introduction
-- Method / Approach / Framework
-- Experiments / Results / Evaluation
-- Discussion / Limitations
-
-Prefer section reads over full paper reads.
-
-### 5. Read only high-value sections
-
-Read at most 1-2 sections per paper unless the user explicitly asks for a deep dive.
-
-Examples:
-
-```bash
-deepxiv paper <arxiv_id> --section Introduction
-deepxiv paper <arxiv_id> --section Method
-deepxiv paper <arxiv_id> --section Results
-```
-
-Selection guidance:
-- Read `Introduction` if the contribution is still fuzzy
-- Read `Method` if the core idea matters
-- Read `Results` if the claim sounds strong and needs verification
-- Read `Limitations` or `Discussion` if tradeoffs matter
-
-Avoid reading everything.
-
-## Markdown Output
-
-Write a markdown file in the current workspace unless the user gave a different path.
-
-Recommended filename:
+Unless the user requests another format, write:
 
 ```text
 trending-paper-digest-YYYY-MM-DD.md
 ```
 
-Recommended structure:
+Include:
 
-```md
-# Trending Paper Digest
+1. Scope: date, trending window, source, and number screened.
+2. Executive summary: major themes and the strongest one to three recommendations.
+3. Papers reviewed, each with:
+   - what it is about
+   - why it matters
+   - evidence checked
+   - `Yes`/`Maybe`/`No` deeper-reading recommendation
+   - deeper notes only when sections were actually read
+4. Recommended deep dives: why each stands out, which section to read next, and what question it may answer.
+5. Cross-cutting trends: repeated themes, common methods, shared limitations, and possible hype signals.
 
-Date: YYYY-MM-DD
-Window: Last 7 days
-Source: deepxiv trending
-
-## Executive Summary
-
-- 2-4 bullets with the main themes across the trending list
-- Mention the 1-3 most promising papers
-
-## Papers Reviewed
-
-### 1. Paper Title (`arXiv:xxxx.xxxxx`)
-
-What it is about:
-Short paragraph based mainly on `--brief`.
-
-Why it matters:
-- Bullet
-- Bullet
-
-Worth deeper reading?
-Yes/Maybe/No, with one sentence.
-
-If deeper review was done:
-
-Sections checked:
-- Introduction
-- Method
-
-Deeper notes:
-Short paragraph with the key insight, evidence, or caveat.
-
-### 2. ...
-
-## Recommended Deep Dives
-
-### Paper Title
-
-- Why it stands out
-- Which section to read next
-- What question it could answer
-
-## Cross-Cutting Trends
-
-- Repeated themes
-- Common methods
-- Shared limitations or hype signals
-```
-
-## Writing Rules
-
-- Keep the digest skimmable
-- Prefer short paragraphs and flat bullets
-- Separate "what it says" from "whether it is worth deeper reading"
-- Be explicit when a conclusion is based only on `--brief`
-- Be explicit when a conclusion is based on `--head` or a section read
-- Do not pretend to have verified claims you have not checked
-
-## Decision Rules
-
-- If briefs are enough for the user's request, stop there
-- Use `--head` only for the most promising papers
-- Use `--section` only after `--head` suggests a high-value section
-- Do not read full paper markdown unless the user explicitly asks for a full analysis
-
-## Minimal Example
-
-```bash
-deepxiv trending --days 7 --limit 5 --json
-deepxiv paper 2603.20639 --brief
-deepxiv paper 2603.26221 --brief
-deepxiv paper 2603.20639 --head
-deepxiv paper 2603.20639 --section Introduction
-```
-
-Then write the digest as markdown and clearly label:
-- all reviewed papers
-- which papers were only briefed
-- which papers received deeper inspection
+Keep paragraphs short and bullets flat. Explicitly identify brief-only summaries, avoid claiming verification beyond retrieved evidence, and explain uncertainty rather than filling gaps.

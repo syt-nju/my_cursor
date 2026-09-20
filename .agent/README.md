@@ -1,149 +1,130 @@
 # .agent
 
-Shared configuration for Cursor and Claude. Both tools read from this directory via symlinks:
+Shared configuration for Cursor and Claude. Both tools read this directory through symlinks:
 
 - Cursor: `.cursor -> .agent`
 - Claude: `.claude -> .agent`
 
-Shared content lives here by default. Only the two registration files at the root diverge between tools.
-
----
+Only the root registration files differ between tools.
 
 ## Directory Structure
 
-```
+```text
 .agent/
-  commands/          # slash commands (both tools)
-  skills/            # skill SKILL.md files (both tools)
-  agents/            # agent persona definitions (both tools)
-  rules/             # always-on rules (both tools)
-  references/        # checklist references linked from skills
-
-  hooks/
-    core/            # shared hook business logic (shell scripts)
-      sdd-cache-pre.sh    # WebFetch cache: intercept and serve cached response
-      sdd-cache-post.sh   # WebFetch cache: store response after fetch
-      simplify-ignore.sh  # code-simplify protection (not registered; use on demand)
-
-  hooks.json         # Cursor hook registration (read as .cursor/hooks.json)
-  settings.json      # Claude hook/settings registration (read as .claude/settings.json)
+  commands/       # Shared slash commands
+  skills/         # Shared skills
+  agents/         # Agent persona definitions
+  rules/          # Always-on rules
+  references/     # Shared reference material
+  hooks/          # Shared hook implementations
+  hooks.json      # Cursor hook registration
+  settings.json   # Claude hook registration
 ```
-
----
 
 ## Skills
 
-Skills are loaded on demand. Both Cursor (skills browser) and Claude Code (plugin system) discover them from their respective symlinked paths.
+Skills are loaded on demand from their `SKILL.md` files.
 
-### Research & Paper Workflow
-| Skill | When to use |
+### Research
+
+| Skill | Purpose |
 |---|---|
-| `deepxiv-cli` | Search and read arXiv papers via CLI |
-| `deepxiv-baseline-table` | Build a markdown baseline table for a research topic |
-| `deepxiv-trending-digest` | Digest recent hot papers |
-| `hugging-face-cli` | HF Hub downloads, uploads, and compute jobs |
-| `pdf` | Read, merge, split, OCR PDF files |
-| `pptx` | Create, edit, or modify PowerPoint presentations and templates |
+| `deepxiv-cli` | Search, retrieve, and read academic papers |
+| `deepxiv-baseline-table` | Build evidence-backed baseline comparison tables |
+| `deepxiv-trending-digest` | Summarize recent trending papers |
+| `hugging-face-cli` | Operate Hugging Face Hub resources |
+| `pdf` | Read and manipulate PDF files |
+| `zhihu` | Search and read Zhihu content |
 
 ### Software Engineering Lifecycle
-| Skill | When to use |
+
+| Skill | Purpose |
 |---|---|
-| `spec-driven-development` | Starting a new feature — write spec before code |
-| `planning-and-task-breakdown` | Have a spec, need verifiable tasks |
-| `incremental-implementation` | Build one slice at a time, test each |
-| `test-driven-development` | Write failing test first; Prove-It pattern for bugs |
-| `debugging-and-error-recovery` | Something broke — systematic root-cause |
-| `code-review-and-quality` | Five-axis review before merge |
-| `code-simplification` | Reduce complexity without changing behavior |
-| `security-and-hardening` | Input validation, auth, secrets, OWASP |
-| `source-driven-development` | Verify against official docs before implementing |
+| `harness-design` | Move from confirmed requirements through lightweight architecture and verification |
+| `incremental-implementation` | Implement and verify one coherent slice at a time |
+
+### Model and Training Operations
+
+| Skill | Purpose |
+|---|---|
+| `kill-gpu` | Clean up explicitly requested local GPU processes |
+| `model-router` | Plan and submit concurrent external model requests |
+| `remote-gpu-training` | Coordinate training across remote GPU hosts |
+| `remote-uv-sync` | Copy and verify uv environments on remote hosts |
+| `setup-training-env` | Prepare model training and inference environments |
+| `train-with-matrix-restore` | Run Matrix-safe training lifecycles |
+| `vllm-bench-serve` | Benchmark OpenAI-compatible model services |
+| `wandb-sync` | Track and synchronize offline W&B runs |
+
+### Tooling and Infrastructure
+
+| Skill | Purpose |
+|---|---|
+| `mcp-tool-acceptance` | Validate proposed MCP tools against production metadata |
+| `tencent-proxy` | Enable the outbound proxy after network failures |
+
+### Knowledge
+
+| Skill | Purpose |
+|---|---|
+| `karpathy-llm-wiki` | Maintain the workspace LLM research wiki |
+| `notion-cli` | Read and modify Notion content through the CLI |
+
+### WeCom
+
+| Skill | Purpose |
+|---|---|
+| `wecomcli-contact` | Search contacts |
+| `wecomcli-disk` | Manage files in WeCom Drive |
+| `wecomcli-doc` | Manage document content |
+| `wecomcli-doc-manage` | Search and administer documents |
+| `wecomcli-email` | Send, receive, and manage email |
+| `wecomcli-media` | Upload and download media files |
+| `wecomcli-message` | Send chat messages and attachments |
+| `wecomcli-shared` | Provide shared CLI checks and identity handling |
+| `wecomcli-sheet` | Manage traditional online spreadsheets |
+| `wecomcli-smartpage` | Create and edit smart pages |
+| `wecomcli-smartsheet` | Create and manage smart spreadsheets |
+| `wecomcli-todo` | Manage todo items |
 
 ### Meta
-| Skill | When to use |
-|---|---|
-| `karparthy-guideline` | Writing or reviewing code — avoid LLM pitfalls |
-| `skill-creator` | Creating or updating a skill |
 
----
+| Skill | Purpose |
+|---|---|
+| `clarify-task` | Resolve material ambiguities before implementation |
+| `karpathy-guidelines` | Enforce simple, scoped, verifiable changes |
+| `skill-creator` | Create or update skills |
 
 ## Commands
 
-Commands map to skills and are invocable as slash commands in both tools.
-
-| Command | Skill invoked |
+| Command | Purpose |
 |---|---|
-| `/spec` | spec-driven-development |
-| `/plan` | planning-and-task-breakdown |
-| `/build` | incremental-implementation + test-driven-development |
-| `/test` | test-driven-development |
-| `/code-review` | code-review-and-quality |
-| `/code-simplify` | code-simplification |
-| `/git-commit` | — (standalone git commit helper) |
-| `/git-push` | — (standalone git push helper) |
-| `/harness-design` | karparthy-guideline (requirement → architecture → implementation) |
-| `/download-paper` | deepxiv-cli |
-| `/read-paper` | deepxiv-cli |
-| `/select-paper` | deepxiv-cli |
-| `/wiki-digest` | karpathy-llm-wiki |
-| `/blog-to-html` | — (paper/blog → visual HTML) |
-| `/publish-visual-reading` | — (push to syt-nju.github.io) |
+| `/clarify-task` | Clarify requirements before planning or implementation |
+| `/build` | Implement, test, build, and commit incremental slices |
+| `/harness-design` | Run the requirements-to-implementation workflow |
+| `/download-paper` | Download a paper |
+| `/read-paper` | Read a paper |
+| `/select-paper` | Select papers for review |
+| `/wiki-digest` | Update the LLM wiki digest |
+| `/blog-to-html` | Convert a paper or blog into visual HTML |
+| `/publish-reading-list` | Publish a reading list |
+| `/publish-visual-reading` | Publish visual reading output |
+| `/serve_html` | Preview local HTML over HTTP |
+| `/extract_func` | Extract documented functionality |
+| `/write-unit-tests` | Add unit tests |
+| `/log_bug_fix` | Record a bug fix |
+| `/start-subagent` | Start a delegated task |
+| `/init-repo` | Initialize a repository |
+| `/git-commit` | Create a Git commit |
+| `/git-push` | Synchronize with the remote and push |
 
----
+## Hooks
 
-## Hooks Architecture
+Hook registration is intentionally empty. Cursor reads `hooks.json`; Claude reads `settings.json`.
 
-### Design principle
+## Adding a Skill
 
-Hook **business logic** lives in `hooks/core/` and is shared. Hook **registration** is split because Cursor and Claude use different JSON schemas.
-
-```
-Cursor reads:  .cursor/hooks.json   → .agent/hooks.json
-Claude reads:  .claude/settings.json → .agent/settings.json
-
-Both call:     .agent/hooks/core/*.sh  (same scripts)
-```
-
-### Currently registered hooks
-
-**sdd-cache** — cross-session WebFetch cache for `source-driven-development`.
-
-When the agent fetches an official documentation page, the response is cached locally. On the next fetch of the same URL, the cache checks HTTP `If-None-Match` / `If-Modified-Since` with the origin. Content is served from cache only on `304 Not Modified` — it's a freshness check, not a memory read.
-
-| Event | Script | Behavior |
-|---|---|---|
-| `PreToolUse WebFetch` | `sdd-cache-pre.sh` | Revalidate with origin; on 304, exit 2 to block fetch and return cached body |
-| `PostToolUse WebFetch` | `sdd-cache-post.sh` | Store response + ETag/Last-Modified to `.agent/sdd-cache/` |
-
-Cache files live in `.agent/sdd-cache/` (gitignored). Requires `jq`, `curl`, `shasum`.
-
-### Available but not registered
-
-**simplify-ignore** — protects annotated code blocks during `/code-simplify` runs.
-
-Annotate blocks you don't want simplified:
-```js
-/* simplify-ignore-start: perf-critical */
-// manually unrolled — 3x faster than a loop
-/* simplify-ignore-end */
-```
-
-Not registered by default because it modifies files in-place during the session (placeholders replace real code). If the session crashes without triggering the Stop event, files stay in placeholder state. Enable explicitly when using `/code-simplify` on a codebase with annotated blocks.
-
-To enable, add to `hooks.json` (Cursor) and `settings.json` (Claude) — see `hooks/core/simplify-ignore.sh` header for the required hook events.
-
----
-
----
-
-## Acknowledgements
-
-The software engineering skills, agent personas, hook patterns, and command design in this directory are adapted from [**addyosmani/agent-skills**](https://github.com/addyosmani/agent-skills) — a collection of production-grade engineering skills for AI coding agents by Addy Osmani. The `sdd-cache` and `simplify-ignore` hook scripts are reproduced from that project with minimal modification.
-
----
-
-## Adding a New Skill
-
-1. Create `.agent/skills/<skill-name>/SKILL.md` with YAML frontmatter (`name`, `description`)
-2. Add supporting files if needed (`scripts/`, `references/`)
-3. Optionally create a matching `.agent/commands/<command-name>.md`
-4. Update the skills table in this README
+1. Create `.agent/skills/<skill-name>/SKILL.md` with YAML frontmatter.
+2. Add supporting files only when needed.
+3. Optionally add a matching command.
+4. Update the skills table above.
