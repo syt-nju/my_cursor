@@ -1,11 +1,11 @@
 ---
 name: model-router
-description: 评估批量外部模型调用的并发需求，查询 Model Router 的实时模型容量，并在用户确认目标模型和并发数后发起异步请求。用于批量 LLM 请求、并发推理、model router 或 my_router 任务。
+description: 评估外部模型调用的并发需求，查询 Model Router 的实时容量，并在用户确认模型和并发后调用 Chat Completions 或非流式 Responses；适用于批量 LLM 请求、AIHUB Web Search、model router 或 my_router 任务。
 ---
 
 # Model Router
 
-当任务需要批量调用外部模型时，使用此 Skill。服务兼容 OpenAI API：
+当任务需要调用外部模型时，使用此 Skill。服务兼容 OpenAI API：
 
 ```text
 http://29.177.194.199:8000/v1
@@ -101,6 +101,52 @@ ID。
 - 建议的目标模型和并发数。
 
 必须让用户明确确认目标模型 ID 和并发数。两项未同时确认前，不得发送推理请求。
+
+## 选择调用接口
+
+- 普通对话和批量推理使用 `client.chat.completions.create(...)`。
+- AIHUB 服务端 Web Search 使用非流式 `client.responses.create(...)`，当前仅支持
+  `AIHUB.gpt-6-luna` 和 `AIHUB.gpt-6-sol`。
+- Router 的 Responses API 暂不支持流式调用；不得传 `stream=True`。
+- Responses 请求必须通过 `X-Model-Router-User` 提供调用者身份。也可用
+  `extra_body={"user": ...}`，但优先使用 Header，避免把 Router 扩展字段混入标准请求体。
+- `tools=[{"type": "web_search"}]` 是 AIHUB 执行的服务端工具；`type: "function"`
+  是客户端工具，模型只返回调用请求，调用方必须自行执行并回传结果。
+
+### 非流式 Web Search 示例
+
+仍需先完成模型容量查询，并让用户确认模型 ID 和并发数。确认后可调用：
+
+```python
+import os
+
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["MODEL_ROUTER_API_KEY"],
+    base_url=os.getenv(
+        "OPENAI_BASE_URL",
+        "http://29.177.194.199:8000/v1",
+    ),
+)
+
+response = client.responses.create(
+    model="AIHUB.gpt-6-luna",
+    input="搜索 Hacker News 首页第一条，给出标题和来源链接。",
+    tools=[{"type": "web_search", "search_context_size": "medium"}],
+    tool_choice="auto",
+    reasoning={"effort": "low"},
+    extra_headers={
+        "X-Model-Router-User": os.environ["MODEL_ROUTER_USER"],
+    },
+)
+
+print(response.output_text)
+```
+
+`tool_choice="auto"` 允许模型自行决定是否调用工具；`tool_choice="required"` 要求模型
+调用至少一个可用工具。需要确认搜索确实发生时，检查响应 `output` 中是否包含
+`web_search_call`，并检查最终消息中的 URL citations；不要只依据模型文字声明。
 
 ## 可选操作：查询当前 user 的服务占用
 
