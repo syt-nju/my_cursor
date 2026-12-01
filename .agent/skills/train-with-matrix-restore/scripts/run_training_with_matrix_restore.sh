@@ -8,7 +8,7 @@ Usage:
     --train-script PATH \
     --matrix-command COMMAND \
     --run-dir DIR \
-    [--matrix-cwd DIR] [--matrix-log FILE] [--train-arg ARG ...] [--skip-gpu-check]
+    [--matrix-cwd DIR] [--matrix-log FILE] [--train-arg ARG ...] [--warmer-pgid PGID ...] [--skip-gpu-check]
 EOF
 }
 
@@ -19,6 +19,7 @@ MATRIX_CWD=""
 MATRIX_LOG=""
 SKIP_GPU_CHECK=0
 TRAIN_ARGS=()
+WARMER_PGIDS=()
 
 while (($#)); do
   case "$1" in
@@ -28,6 +29,7 @@ while (($#)); do
     --matrix-cwd) MATRIX_CWD=${2:?}; shift 2 ;;
     --matrix-log) MATRIX_LOG=${2:?}; shift 2 ;;
     --train-arg) TRAIN_ARGS+=("${2:?}"); shift 2 ;;
+    --warmer-pgid) WARMER_PGIDS+=("${2:?}"); shift 2 ;;
     --skip-gpu-check) SKIP_GPU_CHECK=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -58,53 +60,31 @@ cmdline() {
   tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true
 }
 
-if (( ! SKIP_GPU_CHECK )); then
-  mapfile -t occupied < <(gpu_pids)
-  if ((${#occupied[@]})); then
-    unsafe=0
-    for pid in "${occupied[@]}"; do
-      cmd=$(cmdline "$pid")
-      printf 'GPU PID %s: %s\n' "$pid" "$cmd" >&2
-      if [[ ! "$cmd" =~ [Mm][Aa][Tt][Rr][Ii][Xx] ]]; then
-        unsafe=1
-      fi
-    done
-    if ((unsafe)); then
-      echo "Refusing to stop non-Matrix GPU processes; obtain explicit user approval first." >&2
-      exit 3
-    fi
-    for pid in "${occupied[@]}"; do
-      pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ' || true)
-      if [[ -n "$pgid" && "$pgid" != "$$" ]]; then
-        kill -TERM -- "-$pgid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-      else
-        kill -TERM "$pid" 2>/dev/null || true
-      fi
-    done
-    for _ in {1..15}; do
-      mapfile -t remaining < <(gpu_pids)
-      ((${#remaining[@]} == 0)) && break
-      sleep 1
-    done
-    mapfile -t remaining < <(gpu_pids)
-    if ((${#remaining[@]})); then
-      for pid in "${remaining[@]}"; do
-        cmd=$(cmdline "$pid")
-        [[ "$cmd" =~ [Mm][Aa][Tt][Rr][Ii][Xx] ]] || {
-          echo "A non-Matrix process appeared while stopping workloads; aborting." >&2
-          exit 3
-        }
-        pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ' || true)
-        [[ -n "$pgid" && "$pgid" != "$$" ]] &&
-          kill -KILL -- "-$pgid" 2>/dev/null ||
-          kill -KILL "$pid" 2>/dev/null || true
-      done
-    fi
-  fi
-fi
 
+is_warmer() {
+  local pid=$1 arg
+  local -a argv=()
+  [[ -r "/proc/$pid/cmdline" ]] || return 1
+  mapfile -d '' -t argv <"/proc/$pid/cmdline"
+  for arg in "${argv[@]:0:2}"; do
+    case "${arg##*/}" in
+      matrix*.py|matrix*.sh|gpu_warmer_multi.py) return 0 ;;
+    esac
+  done
+  return 1
+}
+for pgid in "${WARMER_PGIDS[@]}"; do
+  [[ "$pgid" =~ ^[0-9]+$ ]] && [[ "$pgid" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]] || exit 3
+  mapfile -t members < <(ps -eo pid=,pgid= | awk -v group="$pgid" '$2 == group {print $1}')
+  ((${#members[@]})) || { echo "Warmer group $pgid is absent" >&2; exit 3; }
+  for pid in "${members[@]}"; do
+    is_warmer "$pid" || { echo "Group $pgid contains unrelated PID $pid" >&2; exit 3; }
+  done
+done
 matrix_started=0
+restoration_needed=0
 start_matrix() {
+  ((restoration_needed)) || return 0
   ((matrix_started)) && return 0
   matrix_started=1
   {
@@ -144,6 +124,72 @@ trap on_exit EXIT INT TERM
 printf 'training_start_time=%q\ntrain_script=%q\nmatrix_command=%q\n' \
   "$(date -Is)" "$TRAIN_SCRIPT" "$MATRIX_COMMAND" >"$STATUS_FILE"
 
+for pgid in "${WARMER_PGIDS[@]}"; do
+  printf 'Pausing verified warmer process group %s\n' "$pgid"
+  restoration_needed=1
+  kill -TERM -- "-$pgid"
+  for _ in {1..15}; do
+    kill -0 -- "-$pgid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 -- "-$pgid" 2>/dev/null; then
+    mapfile -t members < <(ps -eo pid=,pgid=,stat= | awk -v group="$pgid" '$2 == group && $3 !~ /^Z/ {print $1}')
+    for pid in "${members[@]}"; do is_warmer "$pid" || exit 3; done
+    ((${#members[@]} == 0)) || kill -KILL -- "-$pgid"
+  fi
+done
+if ((${#WARMER_PGIDS[@]})); then
+  mapfile -t remaining < <(gpu_pids)
+  ((${#remaining[@]} == 0)) || { echo "GPU compute remains after warmer pause; refusing training" >&2; exit 3; }
+fi
+
+if (( ! SKIP_GPU_CHECK )); then
+  mapfile -t occupied < <(gpu_pids)
+  if ((${#occupied[@]})); then
+    unsafe=0
+    for pid in "${occupied[@]}"; do
+      cmd=$(cmdline "$pid")
+      printf 'GPU PID %s: %s\n' "$pid" "$cmd" >&2
+      if ! is_warmer "$pid"; then
+        unsafe=1
+      fi
+    done
+    if ((unsafe)); then
+      echo "Refusing to stop unresolved or unrelated GPU processes; resolve ownership and authorization first." >&2
+      exit 3
+    fi
+    restoration_needed=1
+    for pid in "${occupied[@]}"; do
+      pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ' || true)
+      if [[ -n "$pgid" && "$pgid" != "$$" ]]; then
+        kill -TERM -- "-$pgid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+      else
+        kill -TERM "$pid" 2>/dev/null || true
+      fi
+    done
+    for _ in {1..15}; do
+      mapfile -t remaining < <(gpu_pids)
+      ((${#remaining[@]} == 0)) && break
+      sleep 1
+    done
+    mapfile -t remaining < <(gpu_pids)
+    if ((${#remaining[@]})); then
+      for pid in "${remaining[@]}"; do
+        cmd=$(cmdline "$pid")
+        is_warmer "$pid" || {
+          echo "An unrelated or unresolved process appeared while stopping workloads; aborting." >&2
+          exit 3
+        }
+        pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ' || true)
+        [[ -n "$pgid" && "$pgid" != "$$" ]] &&
+          kill -KILL -- "-$pgid" 2>/dev/null ||
+          kill -KILL "$pid" 2>/dev/null || true
+      done
+    fi
+  fi
+fi
+
+restoration_needed=1
 set +e
 (
   cd "$(dirname "$TRAIN_SCRIPT")"

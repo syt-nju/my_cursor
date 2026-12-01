@@ -15,8 +15,7 @@ Use this skill only when all of the following are true:
 - no Matrix/GPU-warmer pause or restoration is required.
 
 If the goal is to free GPUs before training, stop and use
-`$train-with-matrix-restore`. If cross-IP coordination is involved, use
-`$remote-gpu-training`. Do not handle Matrix processes with this skill.
+`$train-with-matrix-restore`. Do not handle Matrix processes with this skill.
 
 ## Procedure
 

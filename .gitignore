@@ -1,8 +1,14 @@
-# Local-only skill with internal proxy details — do not push
+# Local-only skills with internal Tencent / IDC / workspace dependencies — do not push
 .agent/skills/tencent-proxy/
-
-# Local-only MCP acceptance skill and service integration
 .agent/skills/mcp-tool-acceptance/
+.agent/skills/taiji-official-skills/
+.agent/skills/iwiki-doc/
+.agent/skills/zhiyan-log/
+.agent/skills/model-router/
+.agent/skills/remote-gpu-training/
+.agent/skills/task-handoff/
+.agent/skills/wandb-sync/
+.agent/skills/wecomcli-*/
 
 # Local Zhihu Access Secret — never commit
 .agent/skills/zhihu/.access_secret
@@ -11,4 +17,3 @@
 .agent/worktrees/
 __pycache__/
 *.py[cod]
-

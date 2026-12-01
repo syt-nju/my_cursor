@@ -1,4 +1,0 @@
-interface:
-  display_name: "Remote GPU Training"
-  short_description: "Prepare remote GPU pools and launch safe training"
-  default_prompt: "Use $remote-gpu-training to prepare the confirmed NODE_IP_LIST resource pool and launch training safely across IPs."
