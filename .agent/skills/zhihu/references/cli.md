@@ -10,16 +10,22 @@
 | 全网搜索 | `zhihu-cli search global` | 查找新闻、官网和外部权威来源 |
 | 知乎热榜 | `zhihu-cli hot` | 了解当前知乎热点议题 |
 | 知乎直答 | `zhihu-cli answer` | 快速获得检索增强的 AI 答案 |
+| 个性化问题推荐 | `zhihu-cli question recommend` | 根据当前账号画像发现适合回答的问题 |
+| 主题问题推荐 | `zhihu-cli question recommend --query` | 根据用户给出的主题或关键词发现问题 |
+| 问题回答摘要 | `zhihu-cli question answers` | 查看问题下的回答摘要和原文链接 |
+| 本人创作全文、评论、统计 | `zhihu-cli me content/comments/stats/content-stats` | 见 [创作能力](creator.md)，仅支持本人 |
 | 我的创作 | `zhihu-cli me contents` | 查看当前 Access Secret 所属账号的回答、文章、视频、想法和问题 |
 | 我的关注 | `zhihu-cli me followees` | 查看当前账号关注的用户 |
 | 我的收藏夹 | `zhihu-cli me favorites lists/items` | 浏览收藏夹及其中公开内容 |
 | 我的近期收藏 | `zhihu-cli me favorites recent` | 查看最近一批收藏，不代表完整历史 |
+| 知识库 | `zhihu-cli knowledge bases/items/search/upload` | 按需读取、检索或上传当前账号可访问的知识库 |
+| 额度查询 | `zhihu-cli quota` | 查询当前账号各项开放 API 的当日统一额度 |
 
 搜索用于取得原始资料，直答用于快速获得总结。深度研究、事实核查和观点比较不要用直答替代搜索。
 
 ## 安装与检查
 
-每个 Session 第一次激活 Skill 时，先定位本 Skill 根目录，并做一次无副作用检查：
+每个 Session 第一次需要使用 CLI 时，先定位本 Skill 根目录，并做一次无副作用检查。仅查阅黑客松流程或开发 OAuth 时，按 [Skill 任务入口](../SKILL.md) 直接读取相应资料。
 
 ```bash
 # macOS
@@ -29,7 +35,7 @@ bash <skill-dir>/scripts/run.sh status
 powershell -ExecutionPolicy Bypass -File <skill-dir>/scripts/run.ps1 status
 ```
 
-如果 `status` 成功返回合法 JSON 且 `installed=false`，说明当前没有可用且满足最低版本要求的 CLI。Agent 请求用户授权安装或修复；得到明确同意后执行 setup：
+如果 `status` 成功返回合法 JSON 且 `installed=false`，说明当前没有可运行的 CLI。Agent 请求用户授权安装或修复；得到明确同意后执行 setup：
 
 ```bash
 # macOS
@@ -41,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File <skill-dir>/scripts/setup.ps1
 
 此时还会返回 `next_action=request_install_consent` 和 `update_check.status=not_applicable`。Agent 不需要等待 `verified`；setup 完成后再次运行 `status`。如果命令报错或没有返回合法 JSON，先排查脚本故障。
 
-如果 `status` 返回 `installed=true`，远端更新检查成功时 `update_check.status=verified`，失败时为 `unavailable`。`unavailable` 不等于“已是最新版”，但兼容的本地 CLI 仍可继续使用。后续操作以 `next_action` 为准。
+如果 `status` 返回 `installed=true`，再检查 `compatible`；为 false 时按 `next_action` 请求升级，升级前不调用业务命令。远端更新检查成功时 `update_check.status=verified`，失败时为 `unavailable`。`unavailable` 不等于“已是最新版”，但兼容的本地 CLI 仍可继续使用。
 
 CLI 支持 macOS Apple Silicon、macOS Intel、Windows x64、Linux amd64 和 Linux arm64。Skill ZIP 不包含 CLI 二进制；setup 查询官方 manifest，选择当前平台最新版，下载后校验官方域名与跳转、大小、SHA-256、归档结构和二进制版本。CLI 安装到用户数据目录，不使用管理员权限、不修改 PATH。Linux 默认目录是 `${XDG_DATA_HOME:-$HOME/.local/share}/zhihu-cli`，可用绝对路径 `ZHIHU_CLI_HOME` 覆盖。CLI、Skill 和凭证分别存放，覆盖升级 Skill 不会删除已安装 CLI 或 Access Secret。
 
@@ -51,7 +57,7 @@ setup 成功时 stdout 最后一行返回：
 {"ok":true,"installed":true,"downloaded_cli_version":"<cli-version>","binary_path":"/absolute/path/to/zhihu-cli","auth_configured":false,"next_action":"request_access_secret"}
 ```
 
-Agent 必须读取绝对 `binary_path`，本次任务后续全部通过该路径调用，不依赖 PATH。setup 可重复执行；本地 CLI 等于或高于 Skill 声明的最低版本时直接复用，日常更新使用 `upgrade`，setup 不会主动降级已安装的兼容版本。
+Agent 必须读取绝对 `binary_path`，本次任务后续的 CLI 调用全部通过该路径执行，不依赖 PATH。setup 可重复执行；本地 CLI 等于或高于 Skill 声明的最低版本时直接复用，日常更新使用 `upgrade`，setup 不会主动降级已安装的兼容版本。
 
 更新命令：
 
@@ -61,7 +67,7 @@ zhihu-cli upgrade
 zhihu-cli upgrade --rollback
 ```
 
-`upgrade` 只更新 CLI；Skill 更新由 status 返回 ZIP、SHA-256 和大小，Agent 获得用户同意后交给宿主 Skill 安装机制处理。业务命令不附带更新提醒。
+`upgrade` 只更新 CLI；Skill 更新由 status 返回 ZIP、SHA-256 和大小，Agent 获得用户同意后交给宿主 Skill 安装机制处理。用户只要求更新 CLI 时的提醒顺序及兼容依赖处理，遵循 [Skill 更新规则](../SKILL.md#cli-首次检查与初始化)。CLI 业务命令本身不输出更新提醒。
 
 查看当前 CLI 支持的能力，不需要 Access Secret：
 
@@ -76,6 +82,7 @@ zhihu-cli --help
 zhihu-cli search --help
 zhihu-cli search zhihu --help
 zhihu-cli me favorites items --help
+zhihu-cli knowledge upload --help
 ```
 
 Agent 用 `capabilities` 判断当前版本有哪些结构化能力，用具体命令的 `--help` 决定如何调用和管理预期。本文档保留安装、鉴权、错误与完整参数资料，不要求 Agent 在每次调用前重新读取全文。
@@ -143,7 +150,57 @@ Linux 桌面的“操作系统密钥链”具体指 Secret Service/D-Bus（例�
 
 Access Secret 是不透明字符串。CLI 不假设固定长度、前缀或字符集，只做非空检查和在线验证。
 
-v0.1 没有剩余额度查询 API，也不从网页抓取额度。需要查看余额时，打开 <https://developer.zhihu.com/profile> 的用量统计页面。
+## 查询额度
+
+```bash
+zhihu-cli quota
+zhihu-cli quota --api-id knowledge
+zhihu-cli quota --api-id knowledge --api-id tools
+```
+
+- 不传 `--api-id` 时返回当前账号的各项 API 额度；该参数可重复，CLI 会保持顺序并去重。
+- 合法值依次为`global_search`、`zhihu_search`、`hot_list`、`question_discovery`、`zhida_openai`、`tools`、`knowledge`、`user_data`、`creator`。
+- 问题推荐和回答摘要共用 `question_discovery` 问题发现额度；本人全文、评论、账号统计、单篇统计共用 `creator` 创作能力额度。实际额度以 `quota` 查询结果为准，不根据固定默认次数推断。
+- 知识库文件上传、列表、内容列表和检索共用 `knowledge` 统一额度；PDF 解析和 PPT 生成共用 `tools` 统一额度。
+- 响应中的 `TotalQuota`、`TotalUsed`、`RemainingQuota` 分别表示自然日总额度、已用额度和剩余额度。查询本身不消耗业务额度。
+- 需要网页趋势和调用记录时继续使用 <https://developer.zhihu.com/profile> 的用量统计页面。
+
+## 发现问题与查看回答摘要
+
+根据当前账号画像推荐问题：
+
+问题推荐统一使用 `question recommend`：不传 `--query` 时按当前账号画像推荐，传入时按主题推荐。显式空值或纯空白会报参数错误，不会回退为画像推荐。
+
+```bash
+zhihu-cli question recommend --count 5
+```
+
+根据主题或关键词推荐问题：
+
+```bash
+zhihu-cli question recommend --query '人工智能教育' --count 5
+```
+
+查看问题下的回答摘要：
+
+```bash
+zhihu-cli question answers \
+  --question-url 'https://www.zhihu.com/question/123' \
+  --offset 0 \
+  --limit 20
+```
+
+| 命令 | 参数 | 必填 | 默认值 | 范围或说明 |
+|---|---|---:|---:|---|
+| `recommend` | `--count` | 否 | `5` | `1-20` |
+| `recommend` | `--query` | 否 | 不传 | 不传时按画像推荐；传入时必须为非空主题或关键词 |
+| `answers` | `--question-url` | 是 | - | 完整的知乎问题 URL |
+| `answers` | `--offset` | 否 | `0` | 非负 Int64 |
+| `answers` | `--limit` | 否 | `20` | `1-50` |
+
+推荐命令的两种模式均返回问题标题和链接。`answers` 返回服务提供的 `Summary` 和回答链接，不额外生成 AI 摘要，也不返回回答全文。
+
+CLI 不自动翻页。无效或无摘要的回答会被过滤，单页可能不足 `Limit`，甚至为空；以 `Paging.IsEnd` 判断结束。为 `false` 且用户需要更多结果时，将 `Paging.NextOffset` 传给下一次调用的 `--offset`，不要按返回条数计算偏移。若缺少 `NextOffset`，停止自动翻页并报告分页信息不完整。`Totals` 可能包含被过滤的项。
 
 ## 搜索知乎
 
@@ -238,16 +295,31 @@ zhihu-cli me followees --offset 0 --limit 20
 ```bash
 zhihu-cli me favorites lists --limit 20
 zhihu-cli me favorites items --url-token 123456789 --offset 0 --limit 20
-zhihu-cli me favorites items --id 123456789 --offset 0 --limit 20
 zhihu-cli me favorites recent --limit 20
 ```
 
-- `items` 的 `--url-token` 与 `--id` 必须且只能提供一个，均为正 Int64。
+- `items` 的 `--url-token` 必填且为正 Int64。
 - `offset` 是非负 Int64，`limit` 默认 20、范围 1-50。
 - 分页响应使用 `Paging.IsEnd` 和 `Paging.NextOffset`；CLI 不自动拉取全部分页。
 - `recent` 没有 Offset，只返回近期收藏。
 - 收藏夹列表线上响应不返回 Paging，且 2026-07-23 实测服务端忽略 Offset。CLI 只提供 `--limit`，不能承诺遍历全部收藏夹。
 - 所有 `me` 命令只查询当前 Access Secret 所属账号，不接受 OAuth Token。
+
+## 使用知识库
+
+```bash
+zhihu-cli knowledge bases --scope all
+zhihu-cli knowledge items --base-id 7526139256098382426 --limit 20
+zhihu-cli knowledge search --query '退款规则' --scope personal --limit 10
+zhihu-cli knowledge upload --file './资料.pdf' --progress
+```
+
+- `bases --scope` 支持 `all/created/subscribed`，结果不分页。
+- `items --base-id` 必填，`--limit` 为 1-20；需要下一页时使用上次响应中的 `NextCursor`，CLI 不自动翻页。
+- `search` 至少传入一个 `--base-id` 或 `--scope`；两者都可重复，scope 支持 `personal/subscription/public`，`--limit` 为 1-10。不支持用逗号拼接多个值。
+- `upload` 只读取一个本地普通文件，最大 100 MiB，不支持 stdin、URL、目录或批量。默认客户端等待上限为 200s，慢网络可显式调高 `--timeout`。
+- `upload --progress` 向 stderr 输出字节进度和等待时间；最终 JSON 仍只写 stdout。
+- `search` 和 `upload` 不自动重试；上传超时或断线后先用 `items` 核对结果。
 
 ## 全局参数
 
@@ -257,7 +329,7 @@ zhihu-cli <command> [subcommand] [flags]
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
-| `--timeout <duration>` | 按能力设置 | 请求超时，例如 `10s`、`120s` |
+| `--timeout <duration>` | 按能力设置 | 客户端等待上限，例如 `10s`、`200s` |
 | `--pretty` | false | 美化 JSON 输出，不改变字段和值 |
 | `--verbose` | false | 向 stderr 输出不含凭证的诊断信息 |
 | `--help` | - | 查看帮助 |
@@ -305,6 +377,8 @@ CLI 自身错误使用稳定 JSON：
 | 服务端 `Code: 30002` | 配额耗尽；告知受影响能力和恢复条件 |
 | `NETWORK_ERROR` / `TIMEOUT` | 检查网络；仅对幂等搜索和热榜做有限重试 |
 | `UPSTREAM_ERROR` | 保留 request ID，稍后重试或联系开放平台 |
+| 知识库 `Code: 40004` | 目标知识库不存在，重新从 `knowledge bases` 获取 ID |
+| 知识库 `Code: 40005/40006` | 文件处理中或解析失败；不要自动重传 |
 
 退出码：
 
@@ -334,3 +408,7 @@ CLI 自身错误使用稳定 JSON：
 - 注册、额度与客服：[开放平台指南](open-platform.md)
 - 原始请求、响应与字段：[HTTP API 文档](http-api.md)
 - MCP 客户端接入：[MCP 接入文档](mcp.md)
+
+## 本人全文、评论与创作数据
+
+CLI 0.6.0 起提供 `me content`、`me comments`、`me stats`、`me content-stats`。完整参数、HTTP 映射、数据边界和分页见 [创作能力](creator.md)。仅使用当前 Access Secret，无代查和 OAuth 参数。
