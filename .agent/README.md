@@ -13,7 +13,6 @@ Only the root registration files differ between tools.
 .agent/
   commands/       # Shared slash commands
   skills/         # Shared skills
-  agents/         # Agent persona definitions
   rules/          # Always-on rules
   references/     # Shared reference material
   hooks/          # Shared hook implementations
@@ -39,8 +38,6 @@ Skills are loaded on demand from their `SKILL.md` files.
 |---|---|
 | `decision-log` | Keep a numbered, supersede-only decision log |
 | `experiment-comparison` | Enforce task-scoped experiment comparison protocols |
-| `harness-design` | Move from confirmed requirements through lightweight architecture and verification |
-| `incremental-implementation` | Implement and verify one coherent slice at a time |
 
 ### Model and Training Operations
 
@@ -63,7 +60,6 @@ Skills are loaded on demand from their `SKILL.md` files.
 
 | Skill | Purpose |
 |---|---|
-| `clarify-task` | Resolve material ambiguities before implementation |
 | `karpathy-guidelines` | Enforce simple, scoped, verifiable changes |
 | `skill-creator` | Create or update skills |
 
@@ -71,9 +67,6 @@ Skills are loaded on demand from their `SKILL.md` files.
 
 | Command | Purpose |
 |---|---|
-| `/clarify-task` | Clarify requirements before planning or implementation |
-| `/build` | Implement, test, build, and commit incremental slices |
-| `/harness-design` | Run the requirements-to-implementation workflow |
 | `/download-paper` | Download a paper |
 | `/read-paper` | Read a paper |
 | `/select-paper` | Select papers for review |
