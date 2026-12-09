@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "mode": "objective",
+  "eval_cmd": ".venv/bin/python eval/run_eval.py",
+  "timeout_sec": 600,
+  "protected_paths": [
+    "AGENTS.md",
+    ".research/spec.json",
+    "eval/**",
+    "common/**"
+  ],
+  "bootstrap": {
+    "n_resamples": 2000,
+    "ci_level": 0.95,
+    "seed": 42
+  },
+  "hard_gates": [
+    "no_crash",
+    "schema_valid"
+  ],
+  "metrics": {
+    "accuracy": {
+      "direction": "higher",
+      "source": "samples",
+      "role": "primary",
+      "min_delta": 0.0
+    },
+    "latency_ms": {
+      "direction": "lower",
+      "source": "samples",
+      "role": "guardrail",
+      "max_regression": 5.0
+    }
+  }
+}
