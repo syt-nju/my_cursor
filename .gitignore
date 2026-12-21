@@ -6,6 +6,7 @@
 .agent/skills/zhiyan-log/
 .agent/skills/model-router/
 .agent/skills/remote-gpu-training/
+.agent/skills/train-with-matrix-restore/
 .agent/skills/task-handoff/
 .agent/skills/wandb-sync/
 .agent/skills/wecomcli-*/

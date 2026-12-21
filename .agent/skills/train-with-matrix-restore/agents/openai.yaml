@@ -1,4 +1,0 @@
-interface:
-  display_name: "Train with Matrix Restore"
-  short_description: "Train with automatic or legacy GPU warmers"
-  default_prompt: "Use $train-with-matrix-restore to run training with the existing warmer controller and check for warmer interference if progress stalls."
