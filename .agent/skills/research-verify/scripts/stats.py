@@ -12,18 +12,73 @@ import random
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 BASELINE_TAG = "research-baseline"
 SPEC_RELPATH = ".research/spec.json"
+
+
+def _main_repo_root(repo: Path) -> Path:
+    resolved = repo.resolve()
+    proc = subprocess.run(
+        ["git", "-C", str(resolved), "rev-parse", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        raw = proc.stdout.strip()
+        if raw:
+            common_dir = Path(raw)
+            common_dir = common_dir.resolve() if common_dir.is_absolute() else (resolved / common_dir).resolve()
+            if common_dir.name == ".git":
+                return common_dir.parent
+    return resolved
 
 
 def default_state_dir(repo: Path) -> Path:
     env = os.environ.get("RESEARCH_STATE_DIR")
     if env:
         return Path(env).expanduser().resolve()
-    resolved = repo.resolve()
-    return resolved.parent / f"{resolved.name}-research-state"
+    main_root = _main_repo_root(repo)
+    in_repo = main_root / ".research" / "state"
+    legacy = main_root.parent / f"{main_root.name}-research-state"
+    if not in_repo.exists() and legacy.exists():
+        return legacy
+    return in_repo
+
+
+def _run_split(state_dir: Path, exp_id: str) -> str | None:
+    meta_path = state_dir / "runs" / exp_id / "meta.json"
+    if not meta_path.is_file():
+        return None
+    return json.loads(meta_path.read_text(encoding="utf-8")).get("split")
+
+
+def holdout_private_dir(state_dir: Path, exp_id: str) -> Path:
+    return state_dir / "holdout_private" / exp_id
+
+
+def resolve_samples_path(
+    state_dir: Path, exp_id: str, split: str | None = None
+) -> Path | None:
+    effective_split = split if split is not None else _run_split(state_dir, exp_id)
+    if effective_split == "holdout":
+        priv = holdout_private_dir(state_dir, exp_id) / "samples.jsonl"
+        if priv.is_file():
+            return priv
+        legacy = state_dir / "runs" / exp_id / "samples.jsonl"
+        return legacy if legacy.is_file() else None
+    if effective_split == "dev":
+        dev_path = state_dir / "runs" / exp_id / "samples.jsonl"
+        return dev_path if dev_path.is_file() else None
+    for candidate in (
+        state_dir / "runs" / exp_id / "samples.jsonl",
+        holdout_private_dir(state_dir, exp_id) / "samples.jsonl",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def sha256_file(path: Path) -> str:
@@ -84,27 +139,116 @@ def validate_spec(spec: dict[str, Any]) -> None:
             raise ValueError(f"mode='pareto' requires 2 to 3 metrics with role='objective', got {obj_count}")
 
 
-def load_samples(path: Path) -> dict[str, dict[str, float]]:
+def load_samples(path: Path, *, redact: bool = False) -> dict[str, dict[str, float]]:
+    def _fail(redacted: str, detail: str, exc: BaseException | None = None) -> NoReturn:
+        if redact:
+            raise ValueError(redacted) from None
+        if exc is not None:
+            raise ValueError(detail) from exc
+        raise ValueError(detail)
+
     samples: dict[str, dict[str, float]] = {}
-    with path.open("r", encoding="utf-8") as f:
-        for lineno, line in enumerate(f, start=1):
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            sid = row.get("id")
-            if sid is None or sid == "":
-                raise ValueError(f"{path}:{lineno}: missing 'id'")
-            sid_str = str(sid)
-            if sid_str in samples:
-                raise ValueError(f"{path}:{lineno}: duplicate sample id {sid_str!r}")
-            metrics = row.get("metrics")
-            if not isinstance(metrics, dict):
-                raise ValueError(f"{path}:{lineno}: 'metrics' must be an object")
-            samples[sid_str] = {k: float(v) for k, v in metrics.items()}
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for lineno, line in enumerate(f, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    _fail(
+                        "samples.jsonl: malformed JSON",
+                        f"{path}:{lineno}: malformed JSON: {exc.msg}",
+                        exc,
+                    )
+                if not isinstance(row, dict):
+                    _fail(
+                        "samples.jsonl: row must be a JSON object",
+                        f"{path}:{lineno}: row must be a JSON object",
+                    )
+                sid = row.get("id")
+                if sid is None or sid == "":
+                    _fail("samples.jsonl: row missing 'id'", f"{path}:{lineno}: missing 'id'")
+                sid_str = str(sid)
+                if sid_str in samples:
+                    _fail(
+                        "samples.jsonl: duplicate sample id",
+                        f"{path}:{lineno}: duplicate sample id {sid_str!r}",
+                    )
+                metrics = row.get("metrics")
+                if not isinstance(metrics, dict):
+                    _fail(
+                        "samples.jsonl: row 'metrics' must be an object",
+                        f"{path}:{lineno}: 'metrics' must be an object",
+                    )
+                parsed: dict[str, float] = {}
+                for k, v in metrics.items():
+                    try:
+                        parsed[k] = float(v)
+                    except (ValueError, TypeError) as exc:
+                        _fail(
+                            "samples.jsonl: non-numeric metric value",
+                            f"{path}:{lineno}: metric {k!r} must be numeric",
+                            exc,
+                        )
+                samples[sid_str] = parsed
+    except UnicodeDecodeError as exc:
+        _fail("samples.jsonl: invalid UTF-8", f"{path}: invalid UTF-8: {exc}", exc)
     if not samples:
-        raise ValueError(f"{path}: no samples found")
+        _fail("samples.jsonl: no samples found", f"{path}: no samples found")
     return samples
+
+
+def load_run_artifacts(
+    state_dir: Path,
+    exp_id: str,
+    *,
+    expected_split: str | None = None,
+    verify_checksum: bool = True,
+) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, dict[str, float]] | None]:
+    run_dir = state_dir / "runs" / exp_id
+    meta_path = run_dir / "meta.json"
+    meta: dict[str, Any] | None = None
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    elif expected_split is not None:
+        raise RuntimeError(f"Run '{exp_id}' not found in {state_dir / 'runs'}")
+
+    split = meta.get("split") if meta is not None else None
+    if expected_split is not None and split != expected_split:
+        raise RuntimeError(
+            f"Run '{exp_id}' split={split} != expected split={expected_split}"
+        )
+
+    summary_path = run_dir / "summary.json"
+    if not summary_path.is_file():
+        detail = (
+            f" (mech_status={meta.get('mech_status')!r})"
+            if meta and meta.get("mech_status")
+            else ""
+        )
+        raise FileNotFoundError(f"Run '{exp_id}' missing summary.json at {run_dir}{detail}")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    samples_path = resolve_samples_path(state_dir, exp_id, split=split)
+    if verify_checksum and meta is not None:
+        expected_sha = meta.get("samples_sha256")
+        if expected_sha is not None:
+            if samples_path is None or not samples_path.is_file():
+                raise RuntimeError(f"Run '{exp_id}' missing samples.jsonl")
+            actual_sha = sha256_file(samples_path)
+            if actual_sha != expected_sha:
+                raise RuntimeError(
+                    f"Run '{exp_id}' samples.jsonl checksum mismatch "
+                    f"(expected {expected_sha[:12]}, got {actual_sha[:12]})"
+                )
+
+    redact = split == "holdout" or (
+        samples_path is not None and samples_path.parent == holdout_private_dir(state_dir, exp_id)
+    )
+    samples = load_samples(samples_path, redact=redact) if samples_path is not None else None
+    return meta, summary, samples
 
 
 def _percentile(sorted_vals: list[float], q: float) -> float:
@@ -148,6 +292,8 @@ def evaluate_run(
     is_baseline: bool = False,
 ) -> tuple[bool, list[str], dict[str, bool], dict[str, dict[str, Any]]]:
     fail_reasons: list[str] = []
+    if not isinstance(summary_data, dict):
+        raise ValueError("summary.json must be a JSON object")
     gates_in = summary_data.get("gates", {})
     if not isinstance(gates_in, dict):
         raise ValueError("summary.json 'gates' must be an object")
@@ -178,15 +324,15 @@ def evaluate_run(
         if not is_baseline:
             if ref_samples is None:
                 raise ValueError("reference samples.jsonl is missing for paired bootstrap")
-            if set(cand_samples.keys()) != set(ref_samples.keys()):
-                missing = len(set(ref_samples.keys()) - set(cand_samples.keys()))
-                extra = len(set(cand_samples.keys()) - set(ref_samples.keys()))
+            cand_ids = set(cand_samples.keys())
+            ref_ids = set(ref_samples.keys())
+            if cand_ids != ref_ids:
+                missing = len(ref_ids - cand_ids)
+                extra = len(cand_ids - ref_ids)
                 raise ValueError(
                     f"sample_id mismatch vs reference (missing={missing}, extra={extra})"
                 )
-            aligned_ids = sorted(cand_samples.keys())
-        else:
-            aligned_ids = sorted(cand_samples.keys())
+        aligned_ids = sorted(cand_samples.keys())
 
     metrics_out: dict[str, dict[str, Any]] = {}
     for idx, (name, cfg) in enumerate(spec["metrics"].items()):
@@ -205,17 +351,20 @@ def evaluate_run(
             try:
                 cand_vals = [float(cand_samples[sid][name]) for sid in aligned_ids]
             except KeyError as exc:
-                raise ValueError(f"samples.jsonl missing metric {name!r} for sample {exc}") from exc
+                raise ValueError(f"samples.jsonl missing metric {name!r}") from exc
             value = sum(cand_vals) / len(cand_vals)
             entry["value"] = round(value, 6)
+            stat_label, suffix = "gain_ci_low", ""
 
             if is_baseline:
                 entry.update({"ref": None, "gain": None, "gain_ci_low": None, "gain_ci_high": None})
-                passed = _check_value_bounds(name, value, cfg, fail_reasons)
-                entry["pass"] = passed
+                stat_val: float | None = None
             else:
                 assert ref_samples is not None
-                ref_vals = [float(ref_samples[sid][name]) for sid in aligned_ids]
+                try:
+                    ref_vals = [float(ref_samples[sid][name]) for sid in aligned_ids]
+                except KeyError as exc:
+                    raise ValueError(f"reference samples.jsonl missing metric {name!r}") from exc
                 ref_mean = sum(ref_vals) / len(ref_vals)
                 diffs = [sign * (c - r) for c, r in zip(cand_vals, ref_vals)]
                 gain, ci_lo, ci_hi = paired_bootstrap_ci(
@@ -230,30 +379,28 @@ def evaluate_run(
                         "method": "paired_bootstrap",
                     }
                 )
-                passed = _check_value_bounds(name, value, cfg, fail_reasons)
-                if mode == "objective" and role == "primary":
-                    min_delta = float(cfg.get("min_delta", 0.0))
-                    if not (ci_lo > min_delta):
-                        passed = False
-                        fail_reasons.append(
-                            f"primary {name}: gain_ci_low={ci_lo:.6g} <= min_delta={min_delta:.6g}"
-                        )
-                elif role == "guardrail" and "max_regression" in cfg:
-                    max_reg = float(cfg["max_regression"])
-                    if not (ci_lo >= -max_reg):
-                        passed = False
-                        fail_reasons.append(
-                            f"guardrail {name}: gain_ci_low={ci_lo:.6g} < -max_regression={-max_reg:.6g}"
-                        )
-                entry["pass"] = passed
+                stat_val = ci_lo
         else:
             if name not in summary_metrics:
                 raise ValueError(f"summary.json missing metric {name!r}")
-            value = float(summary_metrics[name])
+            raw_val = summary_metrics[name]
+            if isinstance(raw_val, bool):
+                raise ValueError(f"summary.json metric {name!r} must be numeric")
+            try:
+                value = float(raw_val)
+            except (ValueError, TypeError) as exc:
+                raise ValueError(f"summary.json metric {name!r} must be numeric") from exc
             entry["value"] = round(value, 6)
-            ref_val = ref_summary_metrics.get(name) if not is_baseline else None
-            if ref_val is not None:
-                ref_val = float(ref_val)
+            stat_label, suffix = "gain", " (point_only)"
+
+            ref_raw = ref_summary_metrics.get(name) if not is_baseline else None
+            if ref_raw is not None:
+                if isinstance(ref_raw, bool):
+                    raise ValueError(f"reference summary.json metric {name!r} must be numeric")
+                try:
+                    ref_val = float(ref_raw)
+                except (ValueError, TypeError) as exc:
+                    raise ValueError(f"reference summary.json metric {name!r} must be numeric") from exc
                 gain = sign * (value - ref_val)
                 entry.update(
                     {
@@ -264,28 +411,28 @@ def evaluate_run(
                         "method": "point_only",
                     }
                 )
+                stat_val = gain
             else:
-                gain = None
                 entry.update({"ref": None, "gain": None, "gain_ci_low": None, "gain_ci_high": None})
+                stat_val = None
 
-            passed = _check_value_bounds(name, value, cfg, fail_reasons)
-            if not is_baseline and gain is not None:
-                if mode == "objective" and role == "primary":
-                    min_delta = float(cfg.get("min_delta", 0.0))
-                    if not (gain > min_delta):
-                        passed = False
-                        fail_reasons.append(
-                            f"primary {name} (point_only): gain={gain:.6g} <= min_delta={min_delta:.6g}"
-                        )
-                elif role == "guardrail" and "max_regression" in cfg:
-                    max_reg = float(cfg["max_regression"])
-                    if not (gain >= -max_reg):
-                        passed = False
-                        fail_reasons.append(
-                            f"guardrail {name} (point_only): gain={gain:.6g} < -max_regression={-max_reg:.6g}"
-                        )
-            entry["pass"] = passed
-
+        passed = _check_value_bounds(name, value, cfg, fail_reasons)
+        if not is_baseline and stat_val is not None:
+            if mode == "objective" and role == "primary":
+                min_delta = float(cfg.get("min_delta", 0.0))
+                if not (stat_val > min_delta):
+                    passed = False
+                    fail_reasons.append(
+                        f"primary {name}{suffix}: {stat_label}={stat_val:.6g} <= min_delta={min_delta:.6g}"
+                    )
+            elif role == "guardrail" and "max_regression" in cfg:
+                max_reg = float(cfg["max_regression"])
+                if not (stat_val >= -max_reg):
+                    passed = False
+                    fail_reasons.append(
+                        f"guardrail {name}{suffix}: {stat_label}={stat_val:.6g} < -max_regression={-max_reg:.6g}"
+                    )
+        entry["pass"] = passed
         metrics_out[name] = entry
 
     return len(fail_reasons) == 0, fail_reasons, gates_out, metrics_out
@@ -425,9 +572,9 @@ def render_summary_markdown(runs: list[dict[str, Any]], spec: dict[str, Any]) ->
     return "\n".join(lines) + "\n"
 
 
-def write_summary(state_dir: Path, spec: dict[str, Any]) -> Path:
-    runs = load_runs(state_dir)
-    md = render_summary_markdown(runs, spec)
+def write_summary(state_dir: Path, spec: dict[str, Any], *, md: str | None = None) -> Path:
+    if md is None:
+        md = render_summary_markdown(load_runs(state_dir), spec)
     state_dir.mkdir(parents=True, exist_ok=True)
     target = state_dir / "summary.md"
     tmp = state_dir / f".summary.{os.getpid()}.tmp"
@@ -463,16 +610,14 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir).resolve() if args.state_dir else default_state_dir(repo)
     spec = load_spec_from_baseline(repo, Path(args.spec) if args.spec else None)
 
-    cand_dir = state_dir / "runs" / args.cand
-    ref_dir = state_dir / "runs" / args.ref
-    for label, d in (("cand", cand_dir), ("ref", ref_dir)):
-        if not (d / "summary.json").is_file():
-            raise FileNotFoundError(f"{label} run '{d.name}' missing summary.json at {d}")
-
-    cand_summary = json.loads((cand_dir / "summary.json").read_text(encoding="utf-8"))
-    ref_summary = json.loads((ref_dir / "summary.json").read_text(encoding="utf-8"))
-    cand_samples = load_samples(cand_dir / "samples.jsonl") if (cand_dir / "samples.jsonl").is_file() else None
-    ref_samples = load_samples(ref_dir / "samples.jsonl") if (ref_dir / "samples.jsonl").is_file() else None
+    cand_meta, cand_summary, cand_samples = load_run_artifacts(state_dir, args.cand)
+    ref_meta, ref_summary, ref_samples = load_run_artifacts(state_dir, args.ref)
+    cand_split = cand_meta.get("split") if cand_meta else None
+    ref_split = ref_meta.get("split") if ref_meta else None
+    if cand_split and ref_split and cand_split != ref_split:
+        raise ValueError(
+            f"Cannot compare runs from different splits: {args.cand} ({cand_split}) vs {args.ref} ({ref_split})"
+        )
 
     passed, reasons, gates, metrics = evaluate_run(
         spec, cand_summary, cand_samples, ref_summary, ref_samples, is_baseline=False
@@ -506,10 +651,9 @@ def _cmd_summary(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     state_dir = Path(args.state_dir).resolve() if args.state_dir else default_state_dir(repo)
     spec = load_spec_from_baseline(repo, Path(args.spec) if args.spec else None)
-    runs = load_runs(state_dir)
-    md = render_summary_markdown(runs, spec)
+    md = render_summary_markdown(load_runs(state_dir), spec)
     if args.write:
-        write_summary(state_dir, spec)
+        write_summary(state_dir, spec, md=md)
     print(md, end="")
     return 0
 

@@ -69,7 +69,9 @@ When the project uses task-handoff tickets, the ticket carries:
   - Keep a trial log with every trial, using the table below, and keep each
     budget counter current.
   - Freeze each arm's pick by the selection rule and constraints first.
-    Then run the test set once, on the picks only.
+    Then run the test set once, on the picks only, reporting aggregate scores
+    and paired intervals only (never feed case-level test details back into
+    tuning).
   - When a budget runs out, report the best eligible pick so far. If no
     candidate passes the constraints, report that and stop. Never extend a
     budget or relax a constraint.

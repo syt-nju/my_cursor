@@ -6,6 +6,7 @@
   "protected_paths": [
     "AGENTS.md",
     ".research/spec.json",
+    ".research/rubrics.md",
     "eval/**",
     "common/**"
   ],

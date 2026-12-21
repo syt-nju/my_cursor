@@ -126,19 +126,33 @@ def _write_json_atomic(path: Path, data: Any) -> None:
     os.replace(tmp, path)
 
 
-def _verify_ref_samples_integrity(ref_dir: Path, ref_meta: dict[str, Any]) -> None:
-    expected = ref_meta.get("samples_sha256")
-    samples_path = ref_dir / "samples.jsonl"
-    if expected is None:
-        return
-    if not samples_path.is_file():
-        raise RuntimeError(f"Reference run '{ref_dir.name}' missing samples.jsonl")
-    actual = stats.sha256_file(samples_path)
-    if actual != expected:
-        raise RuntimeError(
-            f"Reference run '{ref_dir.name}' samples.jsonl checksum mismatch "
-            f"(expected {expected[:12]}, got {actual[:12]})"
-        )
+def _sanitize_holdout_summary(raw: Any, spec: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("summary.json must be a JSON object")
+    gates_raw = raw.get("gates", {})
+    metrics_raw = raw.get("metrics", {})
+    if not isinstance(gates_raw, dict):
+        raise ValueError("summary.json 'gates' must be an object")
+    if not isinstance(metrics_raw, dict):
+        raise ValueError("summary.json 'metrics' must be an object")
+    gates: dict[str, bool] = {}
+    for name in spec.get("hard_gates", []):
+        if name in gates_raw:
+            val = gates_raw[name]
+            if not isinstance(val, bool):
+                raise ValueError(f"summary.json gate {name!r} must be boolean")
+            gates[name] = val
+    metrics: dict[str, float] = {}
+    for name, cfg in spec["metrics"].items():
+        if name not in metrics_raw:
+            continue
+        val = metrics_raw[name]
+        if cfg.get("source") != "summary" and val is None:
+            continue
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            raise ValueError(f"summary.json metric {name!r} must be numeric")
+        metrics[name] = float(val)
+    return {"gates": gates, "metrics": metrics}
 
 
 def _run_eval_in_clean_worktree(
@@ -148,7 +162,16 @@ def _run_eval_in_clean_worktree(
     split: str,
     holdout_dir: Path | None,
     run_dir: Path,
+    private_dir: Path | None = None,
 ) -> tuple[bool, str | None, dict[str, Any] | None, dict[str, dict[str, float]] | None, str | None]:
+    is_holdout = split == "holdout"
+    if is_holdout:
+        assert private_dir is not None
+        private_dir.mkdir(parents=True, exist_ok=True)
+        artifact_dir = private_dir
+    else:
+        artifact_dir = run_dir
+
     wt_root = Path(tempfile.mkdtemp(prefix="research-wt-"))
     out_dir = Path(tempfile.mkdtemp(prefix="research-eval-out-"))
     wt_dir = wt_root / "worktree"
@@ -178,30 +201,61 @@ def _run_eval_in_clean_worktree(
                 timeout=timeout_sec,
                 check=False,
             )
-            (run_dir / "eval.log").write_text(proc.stdout or "", encoding="utf-8")
+            (artifact_dir / "eval.log").write_text(proc.stdout or "", encoding="utf-8")
             if proc.returncode != 0:
                 return False, f"eval_cmd exited with code {proc.returncode}", None, None, None
         except subprocess.TimeoutExpired as exc:
-            out_txt = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
-            (run_dir / "eval.log").write_text(
+            if isinstance(exc.stdout, bytes):
+                out_txt = exc.stdout.decode("utf-8", errors="replace")
+            elif isinstance(exc.stdout, str):
+                out_txt = exc.stdout
+            else:
+                out_txt = ""
+            (artifact_dir / "eval.log").write_text(
                 out_txt + f"\n[TIMEOUT after {timeout_sec}s]\n", encoding="utf-8"
             )
             return False, f"eval_cmd timed out after {timeout_sec}s", None, None, None
 
-        summary_src = out_dir / "summary.json"
-        if not summary_src.is_file():
-            return False, "eval_cmd did not produce summary.json in $RESEARCH_EVAL_OUT", None, None, None
-        shutil.copy2(summary_src, run_dir / "summary.json")
-        summary_data = json.loads(summary_src.read_text(encoding="utf-8"))
-
         samples_src = out_dir / "samples.jsonl"
-        samples_data: dict[str, dict[str, float]] | None = None
+        samples_dst: Path | None = None
         samples_sha: str | None = None
         if samples_src.is_file():
-            dst = run_dir / "samples.jsonl"
-            shutil.copy2(samples_src, dst)
-            samples_sha = stats.sha256_file(dst)
-            samples_data = stats.load_samples(dst)
+            samples_dst = artifact_dir / "samples.jsonl"
+            shutil.copy2(samples_src, samples_dst)
+            samples_sha = stats.sha256_file(samples_dst)
+
+        summary_src = out_dir / "summary.json"
+        if not summary_src.is_file():
+            return (
+                False,
+                "eval_cmd did not produce summary.json in $RESEARCH_EVAL_OUT",
+                None,
+                None,
+                samples_sha,
+            )
+
+        if is_holdout:
+            try:
+                raw_summary = json.loads(summary_src.read_text(encoding="utf-8"))
+                summary_data = _sanitize_holdout_summary(raw_summary, spec)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                return False, "summary.json: malformed JSON", None, None, samples_sha
+            except ValueError as exc:
+                return False, str(exc), None, None, samples_sha
+            _write_json_atomic(run_dir / "summary.json", summary_data)
+        else:
+            shutil.copy2(summary_src, run_dir / "summary.json")
+            try:
+                summary_data = json.loads(summary_src.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                return False, f"summary.json: malformed JSON: {exc}", None, None, samples_sha
+
+        samples_data: dict[str, dict[str, float]] | None = None
+        if samples_dst is not None:
+            try:
+                samples_data = stats.load_samples(samples_dst, redact=is_holdout)
+            except (ValueError, TypeError) as exc:
+                return False, str(exc), None, None, samples_sha
 
         return True, None, summary_data, samples_data, samples_sha
     finally:
@@ -271,45 +325,35 @@ def _execute_run(
         "run_dir": f"runs/{exp_id}",
     }
 
+    def _finalize(status: str, reasons: list[str]) -> dict[str, Any]:
+        meta["mech_status"] = status
+        meta["fail_reasons"] = reasons
+        _write_json_atomic(run_dir / "meta.json", meta)
+        stats.write_summary(state_dir, spec)
+        return meta
+
     if not is_baseline:
         violations = find_protected_violations(
             repo, baseline_sha, commit_sha, spec.get("protected_paths", [])
         )
         if violations:
-            meta["mech_status"] = "gate_blocked"
-            meta["fail_reasons"] = [f"protected_paths touched: {', '.join(violations)}"]
-            _write_json_atomic(run_dir / "meta.json", meta)
-            stats.write_summary(state_dir, spec)
-            return meta
-
-    ok, err, summary_data, cand_samples, samples_sha = _run_eval_in_clean_worktree(
-        repo, commit_sha, spec, split, holdout_dir, run_dir
-    )
-    meta["samples_sha256"] = samples_sha
-    if not ok or summary_data is None:
-        meta["mech_status"] = "eval_failed"
-        meta["fail_reasons"] = [err or "eval failed"]
-        _write_json_atomic(run_dir / "meta.json", meta)
-        stats.write_summary(state_dir, spec)
-        return meta
+            return _finalize("gate_blocked", [f"protected_paths touched: {', '.join(violations)}"])
 
     ref_summary: dict[str, Any] | None = None
     ref_samples: dict[str, dict[str, float]] | None = None
     if not is_baseline:
         assert ref_exp_id is not None
-        ref_dir = state_dir / "runs" / ref_exp_id
-        ref_meta_path = ref_dir / "meta.json"
-        if not ref_meta_path.is_file():
-            raise RuntimeError(f"Reference run '{ref_exp_id}' not found in {state_dir / 'runs'}")
-        ref_meta = json.loads(ref_meta_path.read_text(encoding="utf-8"))
-        if ref_meta.get("split") != split:
-            raise RuntimeError(
-                f"Reference '{ref_exp_id}' split={ref_meta.get('split')} != candidate split={split}"
-            )
-        _verify_ref_samples_integrity(ref_dir, ref_meta)
-        ref_summary = json.loads((ref_dir / "summary.json").read_text(encoding="utf-8"))
-        if (ref_dir / "samples.jsonl").is_file():
-            ref_samples = stats.load_samples(ref_dir / "samples.jsonl")
+        _, ref_summary, ref_samples = stats.load_run_artifacts(
+            state_dir, ref_exp_id, expected_split=split, verify_checksum=True
+        )
+
+    private_dir = stats.holdout_private_dir(state_dir, exp_id) if split == "holdout" else None
+    ok, err, summary_data, cand_samples, samples_sha = _run_eval_in_clean_worktree(
+        repo, commit_sha, spec, split, holdout_dir, run_dir, private_dir
+    )
+    meta["samples_sha256"] = samples_sha
+    if not ok or summary_data is None:
+        return _finalize("eval_failed", [err or "eval failed"])
 
     try:
         passed, reasons, gates_out, metrics_out = stats.evaluate_run(
@@ -321,19 +365,11 @@ def _execute_run(
             is_baseline=is_baseline,
         )
     except Exception as exc:
-        meta["mech_status"] = "eval_failed"
-        meta["fail_reasons"] = [str(exc)]
-        _write_json_atomic(run_dir / "meta.json", meta)
-        stats.write_summary(state_dir, spec)
-        return meta
+        return _finalize("eval_failed", [str(exc)])
 
     meta["gates"] = gates_out
     meta["metrics"] = metrics_out
-    meta["fail_reasons"] = reasons
-    meta["mech_status"] = "mech_pass" if passed else "stats_failed"
-    _write_json_atomic(run_dir / "meta.json", meta)
-    stats.write_summary(state_dir, spec)
-    return meta
+    return _finalize("mech_pass" if passed else "stats_failed", reasons)
 
 
 def _cmd_check_diff(args: argparse.Namespace) -> int:

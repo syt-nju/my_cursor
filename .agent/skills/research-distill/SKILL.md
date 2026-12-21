@@ -13,7 +13,7 @@ Low-frequency, human-triggered milestone review (e.g., after a version/model del
 
 Inspect the task repo and pinned experiment history using native git commands (`git log`, `git diff`, `git for-each-ref refs/research/`):
 - Look for logic repeatedly copied, reused, or kept unchanged across multiple accepted branches (e.g., data rewriting/filtering helpers, prompt/parser utilities, evaluation adapters, common plotting/formatting helpers).
-- Check `../<repo>-research-state/insights.md` and `summary.md` to confirm which modules survived real runs rather than dead-end branches.
+- Check `.research/state/insights.md` and `summary.md` to confirm which modules survived real runs rather than dead-end branches.
 - Also check whether any project-specific workarounds revealed recurring friction in `research-init`, `research-curate`, or `research-verify`.
 
 ### 2. Propose Extraction List for Human Sign-Off
