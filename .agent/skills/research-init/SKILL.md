@@ -1,6 +1,6 @@
 ---
 name: research-init
-description: Align human acceptance criteria and lock the baseline before starting an auto-research loop. Produces `.research/spec.json`, elicits the qualitative `.research/rubrics.md` via `research-taste`, initializes the project `decisions.md` via `decision-log`, appends concise worker and decision-logging rules to `AGENTS.md`, pins the `research-baseline` git tag, and runs the initial baseline verification. Use when starting auto-research on a new task or recalibrating evaluation criteria before experiments run.
+description: Align human acceptance criteria, survey external SOTA and mainstream paradigms, and lock the baseline before starting an auto-research loop. Produces `.research/spec.json`, `.research/state/landscape.md`, `.research/rubrics.md` via `research-taste`, initializes the project `decisions.md` via `decision-log`, appends concise worker and decision-logging rules to `AGENTS.md`, pins the `research-baseline` git tag, and runs the initial baseline verification. Use when starting auto-research on a new task or recalibrating evaluation criteria before experiments run.
 ---
 
 # Research Init
@@ -15,9 +15,20 @@ One-time interactive alignment before any autonomous experiment runs. Never gues
 
 ## Workflow
 
-### 1. Align Acceptance Criteria (Human-in-the-Loop)
+### 1. External Landscape & Paradigm Survey (Before Locking Contracts)
 
-Clarify and confirm these 5 items with the user (skip any already settled in `doc/decisions.md`, `docs/decisions.md`, or `protocols/<task>.md`):
+Before finalizing evaluation contracts or opening Round 1 directions, perform a focused external survey (web search, competition leaderboards/discussions, papers, strong open-source baselines, plus any user-provided references) so the team does not design contracts around a low-ceiling starter paradigm:
+
+1. **External SOTA & reference tiers**: identify the current top/SOTA score (or leaderboard tiers / strongest published baselines) and any known theoretical bounds.
+2. **Mainstream high-ceiling paradigms (2–4 distinct families)**: map the distinct algorithmic or modeling paradigms that actually reach top performance — not just the easiest starter baseline — including what execution mode or compute budget each paradigm relies on (e.g., single-pass online inference vs. offline long-horizon optimization / warm-start refinement, two-stage pipelines, exact solvers, hardware requirements).
+3. **Known dead ends & common traps**: note approaches already shown to hit an early ceiling or suffer diminishing returns.
+4. **Contract implications**: check whether the planned `eval_cmd`, `timeout_sec`, input/state rules, or hardware assumptions would accidentally block a high-ceiling paradigm. Surface any mismatch to the user during Step 2 before locking `.research/spec.json`.
+
+Summarize this concisely for the user, and persist it to `.research/state/landscape.md` (gitignored live state, refreshed during `research-curate` whenever the frontier moves or mainline plateaus).
+
+### 2. Align Acceptance Criteria (Human-in-the-Loop)
+
+Clarify and confirm these 5 items with the user, grounded in the Step 1 external landscape (skip any already settled in `doc/decisions.md`, `docs/decisions.md`, or `protocols/<task>.md`):
 
 1. **Evaluation mode**:
    - `objective`: 1 `primary` metric + 0..K `guardrail` metrics + 0..N `hard_gates` (gated by paired bootstrap 95% CI lower bound).
@@ -37,7 +48,7 @@ Clarify and confirm these 5 items with the user (skip any already settled in `do
 5. **Qualitative Research Rubrics, Autonomy Boundary & Briefing Sink (`.research/rubrics.md` + `.research/precedents.md`)**:
    - Load `research-taste` to elicit and confirm the initial `.research/rubrics.md` (simplicity vs gain bar, acceptable vs forbidden patterns, task-specific preferences, Tier-1/2/3 autonomy boundary, optional external holdout path, and optional executive briefing page such as an iWiki doc) and initialize `.research/precedents.md` for evolving user taste precedents.
 
-### 2. Write Repo Contract Files
+### 3. Write Repo Contract Files
 
 1. Write `.research/spec.json` based on [assets/spec.example.json](assets/spec.example.json) and ensure `.research/state/` is listed in `.gitignore`.
 2. Write the user-confirmed `.research/rubrics.md` and starter `.research/precedents.md` via `research-taste`.
@@ -46,7 +57,7 @@ Clarify and confirm these 5 items with the user (skip any already settled in `do
 5. Optional local git hook (only if user wants pre-commit blocking in addition to `verify.py run`):
    `python3 ~/.agents/skills/research-verify/scripts/verify.py check-diff --repo . --staged`
 
-### 3. Lock Baseline & Run Initial Verification
+### 4. Lock Baseline & Run Initial Verification
 
 1. Present the final contract diff (`.research/spec.json`, `.research/rubrics.md`, `AGENTS.md`, and the initial `decisions.md` entry) for user sign-off before committing.
 2. Commit the contract files on `main` (or the agreed base branch) and pin the immutable baseline tag:
@@ -60,8 +71,8 @@ Clarify and confirm these 5 items with the user (skip any already settled in `do
    python3 ~/.agents/skills/research-verify/scripts/verify.py run --repo . --baseline
    ```
    If the baseline run fails due to a spec/eval setup error before any candidate experiment exists, fix with user confirmation, move the tag (`git tag -f research-baseline`), and re-run `--baseline`.
-4. Initialize `.research/state/insights.md` with a short header if it does not exist.
+4. Initialize `.research/state/insights.md` with a short header if it does not exist, and write the Step 1 external benchmark/paradigm summary to `.research/state/landscape.md` (with survey date, external SOTA tiers, 2–4 distinct candidate paradigms, and known dead ends).
 
 ## Done Criteria
 
-Report to the user: pinned `research-baseline` commit, baseline dev metrics, state directory path, and confirmation that `research-curate` is ready to run.
+Report to the user: external SOTA & candidate paradigms recorded in `.research/state/landscape.md`, pinned `research-baseline` commit, baseline dev metrics, state directory path, and confirmation that `research-curate` is ready to run.

@@ -3,7 +3,7 @@
 - Protect `main`: do all experimental edits in an isolated `git worktree` on a dedicated branch; never commit directly to `main`.
 - Protected paths: never modify paths listed in `.research/spec.json`'s `protected_paths` (including `.research/spec.json`, `.research/rubrics.md`, `.research/precedents.md`, `AGENTS.md`, `eval/`, and configured shared-library directories). Changes there require an explicit PR and human merge.
 - Test/holdout isolation (score-only): test/holdout splits output aggregate scores and verdicts only. Never inspect their inputs, predictions, `holdout_private/`, `samples.jsonl`, or eval logs, and never log or dump test samples; keep case-level error analysis on `train`/`dev`.
-- No direct state edits: never edit any file under `.research/state/` (such as `runs/`, `summary.md`, `topics.md`, `experiments.md`, or `insights.md`). Read only the historical diagnostic/dev `runs/<exp_id>/` files and `insights.md` sections referenced in your task brief.
+- No direct state edits: never edit any file under `.research/state/` (such as `runs/`, `landscape.md`, `summary.md`, `topics.md`, `experiments.md`, or `insights.md`). Read only the historical diagnostic/dev `runs/<exp_id>/` files and `landscape.md` / `insights.md` sections referenced in your task brief.
 - Shared GPUs: on shared GPU hosts, claim GPUs via `train-with-matrix-restore`'s `scripts/gpu_pool.py` (`status` / `claim`) right before probes or evals and `release` immediately afterward.
 - Structured commit message: before requesting verification, commit your changes with a clear Markdown commit body containing:
   - `Hypothesis:` what you expect to improve and why
