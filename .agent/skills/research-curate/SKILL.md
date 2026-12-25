@@ -9,8 +9,8 @@ Main orchestrator for iterative auto-research. Runs directly in the execution en
 
 ## Team Model & Shared North Star
 
-- **Tech Leader (this orchestrator)**: cares exclusively about maximizing the **true unseen final test score** via **genuine, generalizable gain ("真实增长")**. Owns external SOTA/paradigm awareness (`landscape.md`), dual-track portfolio allocation (`mainline` exploitation vs. independent `challenger` paradigm incubation), compute allocation, cross-branch review, deciding whether each challenger track still has reliable headroom or should be retired, tiered sign-off (Section 5), and executive briefing updates (Section 6).
-- **Algo Engineers (per-topic persistent workers)**: each owns one abstracted research direction with a **researcher mindset** — diagnose and abstract root causes first, pursue genuine generalizable gain, apply Occam's razor, and reject brittle dev-fitted patches.
+- **Tech Leader (this orchestrator)**: cares exclusively about maximizing the **true final objective** (unseen test score in Regime A, or verified end score in Regime B) via **genuine gain ("真实增长")**. Owns per-round targeted research (`landscape.md`), target-aligned topic selection anchored by grounded expected gains, dual-track portfolio allocation (`mainline` exploitation vs. independent `challenger` paradigm incubation), compute allocation, shortfall attribution, tiered sign-off (Section 5), and executive briefing updates (Section 6).
+- **Algo Engineers (per-topic persistent workers)**: each owns one abstracted research direction with a **researcher mindset** — diagnose and abstract root causes first, pursue genuine gain matched to the task regime, apply Occam's razor, and audit implementation fidelity whenever measured gains fall short of expectation.
 - **Anti-Bias Guardrails**: even when Tech Leader and Algo Engineers share the same north star, Tech Leader NEVER self-audits in-context. Every merge candidate passes (1) clean-context `research-verify` (with `dev` single-case spot-check & `.research/precedents.md` audit) and (2) the external score-only blind holdout gate (when configured in `.research/rubrics.md`).
 
 ## Scripts & State Layout
@@ -24,11 +24,11 @@ Main orchestrator for iterative auto-research. Runs directly in the execution en
 - State directory (gitignored under main repo root, shared across worktrees via git common dir): `.research/state/` (or `$RESEARCH_STATE_DIR`):
   - `runs/<exp_id>/`: immutable per-run directory (`meta.json`, `commit.txt`, `diff.patch`, `summary.json`, `review.json`, `review.md`; plus `eval.log` and `samples.jsonl` for `dev` runs only)
   - `holdout_private/<exp_id>/`: restricted raw `eval.log` and `samples.jsonl` for `holdout` runs (consumed internally by `verify.py` / `stats.py`, never read by agents or workers)
-  - `landscape.md`: External SOTA/leaderboard tiers, distinct mainstream paradigms, known dead ends, and last-surveyed date (bootstrapped in `research-init`, refreshed by Tech Leader on startup if missing or whenever mainline hits diminishing returns)
+  - `landscape.md`: External SOTA/leaderboard tiers, distinct mainstream paradigms, real host hardware, known dead ends, and last-surveyed date (bootstrapped in `research-init`, refreshed per round by Tech Leader before opening new directions and after key experimental feedback)
   - `topics.md`: Tech Leader-maintained tree-structured Research Topics and worktree index (hierarchical IDs `T1` -> `T1.1`, track `mainline` | `challenger`, parent, status, active branch/worktree path, latest `exp_id`, merge SHA); keeps dynamic agendas out of `.research/rubrics.md`
   - `summary.md`: auto-refreshed Markdown table of all runs
   - `insights.md`: falsifiable experimental hypotheses
-  - `experiments.md`: research log recording every proposed or run experiment's **Rationale (理由)**, **Hypothesis (假设)**, and **Conclusion (结论)**
+  - `experiments.md`: research log recording every proposed or run experiment's **Rationale (理由)**, **Expected Gain & Basis (预期收益与来源)**, **Hypothesis (假设)**, and **Conclusion (结论)**
 
 ## Loop Procedure
 
@@ -39,13 +39,20 @@ Main orchestrator for iterative auto-research. Runs directly in the execution en
    python3 ~/.agents/skills/research-verify/scripts/stats.py summary --repo . --write
    ```
 2. Read `.research/state/landscape.md` (if present), `.research/state/topics.md` (if present), `.research/state/insights.md`, `.research/rubrics.md`, `.research/precedents.md` (if present), and the latest user-confirmed entries in `doc/decisions.md` or `docs/decisions.md` (`decision-log`). If `.research/rubrics.md` does not exist yet, load `research-taste` to elicit and confirm it with the user before dispatching branches.
-3. **External landscape grounding & plateau check**:
-   - **Never plan blind**: if `.research/state/landscape.md` is missing or empty, run a focused external survey first (web search, public leaderboards/discussions, papers, strong open-source baselines) to document external SOTA tiers, 2–4 distinct high-ceiling paradigms, and known dead ends in `.research/state/landscape.md` before opening new topics.
-   - **Plateau / diminishing-returns trigger**: before opening another patch on `main`, check whether (a) recent `mainline` gains have sharply decayed across 2–3 consecutive waves while complexity keeps growing and a large gap remains to external SOTA / theoretical bounds, or (b) all active/recent topics sit inside a single paradigm. When either holds, **stop piling patches onto `main`**, refresh `.research/state/landscape.md` with new external research, and spawn at least one independent **`challenger` paradigm track** (if a promising external paradigm is blocked by `.research/spec.json` constraints such as runtime budget or single-pass cold-start rules, escalate a Tier-3 contract revision proposal to the user).
+3. **Per-round research survey & hardware grounding**:
+   - **Research every round, not just at startup**: do not treat `.research/state/landscape.md` as a one-time startup artifact. **Before opening any new direction — and whenever experimental feedback reveals a new bottleneck or an unexpected result — run a focused targeted survey** (papers, strong open-source implementations, benchmarks, known failure modes) driven by the latest experimental evidence. Use the survey to judge whether a candidate direction is credible and to anchor its expected gain; update `.research/state/landscape.md` with new findings and debunked assumptions.
+   - **Verify real host hardware**: check actual available CPU cores, GPUs, and disk headroom before relying on compute-dependent expectations or paradigms.
 4. **Auto-housekeeping**: automatically prune and remove any leftover worktrees or temporary `exp/*` branches belonging to topics already marked `merged`, `falsified`, or `reverted` in `topics.md` (keep `incubating` challenger worktrees alive across rounds; never ask the user to remind you).
-5. **Dual-track problem diagnosis & topic planning**: inspect recent `dev` failure cases, hardware/latency bottlenecks, `landscape.md`, `insights.md`, `.research/precedents.md`, and `decisions.md`, then balance two complementary tracks in `.research/state/topics.md` (with a 1-line `Scope` and explicit `Track: mainline | challenger` per node):
-   - **`mainline` track (exploit)**: incremental improvements forked from current `main`, benchmarked directly against current `main`.
-   - **`challenger` track (explore / new paradigm)**: an independent, genuinely different paradigm (from `landscape.md` or first-principles redesign) allowed to iterate for **multiple consecutive rounds on its own branch** without being forced to merge into or immediately beat a heavily tuned `main`. Tech Leader may open and incubate `challenger` branches autonomously without blocking on user sign-off (since `main` and `spec.json` remain untouched during incubation); pause at Tier 3 only when a challenger is ready to **dethrone/replace `main`**, requires a contract/protected-path change, or hits an unresolved trade-off. Immediately refresh the iWiki briefing (Section 6) after opening or pivoting directions so the user can see what is running at any time.
+5. **Target-aligned topic selection & dual-track planning**: inspect recent `dev` failure cases, hardware/latency bottlenecks, `landscape.md`, `insights.md`, `.research/precedents.md`, and `decisions.md`, then plan topics in `.research/state/topics.md` anchored to the **North-Star Target** in `.research/rubrics.md`:
+   - **Mandatory Expected Gain vs. Target Gap check**: every new topic (and `experiments.md` entry) MUST explicitly state:
+     1. **Expected Gain & Theoretical Headroom** (concrete range + ceiling of the targeted bottleneck);
+     2. **Grounded Basis / Source** (external empirical evidence from survey, or local error/redundancy ceiling decomposition — never invented);
+     3. **Target-Gap Share (or Enabler Binding)**: how meaningfully this moves toward the North-Star Target. Reject low-ceiling polish whose theoretical headroom is negligible relative to the remaining gap while major gap drivers remain unaddressed.
+   - **Enabler / infrastructure topics**: pure speedups, refactors, or tooling with ~0 direct gain are allowed **only** when explicitly bound to the downstream high-expectation direction(s) they unlock and their combined expected impact on the target gap.
+   - **Contract-bottleneck hard stop (overrides continuous-autonomy grants)**: even when the user granted standing authorization to keep iterating without pausing, **eked-out tiny positive gains inside an old contract do NOT count as "able to continue"**. Whenever survey + expected-gain analysis shows that all feasible in-contract directions fall far short of the North-Star Target and every high-expectation direction is blocked by `.research/spec.json` itself (timeout, cold-start rules, compute or I/O constraints), **immediately pause and escalate via Tier 3** so the user can choose to revise the contract (`research-init` Step 5) or narrow the target.
+   - **Dual-track portfolio (`mainline` vs. `challenger`)**:
+     - **`mainline` track (exploit)**: improvements forked from current `main` whose expected gain is justified against the remaining target gap, benchmarked directly against current `main`.
+     - **`challenger` track (explore / new paradigm)**: an independent, genuinely different mechanism or paradigm capable of closing a major share of the target gap, allowed to iterate for **multiple consecutive rounds on its own branch** without being forced to merge into or immediately beat a heavily tuned `main`. Never re-label incremental patches bolted onto `main` as challengers. Tech Leader may open and incubate `challenger` branches autonomously without blocking on user sign-off (since `main` and `spec.json` remain untouched during incubation); pause at Tier 3 only when a challenger is ready to **dethrone/replace `main`**, requires a contract/protected-path change, or hits an unresolved trade-off. Immediately refresh the iWiki briefing (Section 6) after opening or pivoting directions so the user can see what is running at any time.
 
 ### 2. Run Independent Research Topics in Parallel (Dedicated Worktree + Algo Engineer per Topic)
 
@@ -70,9 +77,9 @@ For each new topic branch:
    ```
 2. Write a short **Algo Engineer brief** (do NOT dump raw logs or full history into the prompt):
    - Track (`mainline` or `challenger`), worktree path, branch name, parent `exp_id`, and reference `ref_exp_id`
-   - Abstracted problem, hypothesis, relevant external paradigm notes from `landscape.md`, and generalization goal ("真实增长" + Occam's razor)
+   - Abstracted problem, hypothesis, **grounded expected gain & basis** (and enabler-target binding if applicable), relevant external paradigm notes from `landscape.md`, and generalization/integrity goal ("真实增长" + Occam's razor)
    - 2 to 5 specific file paths to read on demand (`.research/rubrics.md`, `.research/precedents.md`, `<decisions_md>`, relevant `landscape.md` section, plus relevant `dev` `runs/<dev_id>/` files and `insights.md` lines)
-   - Return the candidate commit SHA when ready, adhering to `AGENTS.md`, `.research/rubrics.md`, `.research/precedents.md`, and `<decisions_md>`
+   - Return the candidate commit SHA when ready (with expected gain & basis in `Hypothesis:`), adhering to `AGENTS.md`, `.research/rubrics.md`, `.research/precedents.md`, and `<decisions_md>`
 3. For long-running training or data jobs inside a worker, apply `long-task-monitor`.
 
 ### 3. Independent Verification & Sufficiency/Headroom-Governed Continuation
@@ -81,15 +88,19 @@ Never trust an engineer's self-reported score. Continuation and stopping follow 
 
 1. **Mandatory isolated subagent (anti-bias)**: NEVER judge `.research/rubrics.md` / `.research/precedents.md` compliance or experimental sufficiency inline in the Tech Leader or worker context. Always launch a **fresh, clean, read-only subagent** loading `research-verify` with neutral inputs only (`repo`, `commit_sha`, `parent_exp_id`, `ref_exp_id`, `track`, `round`). Do not leak prior opinions on whether the branch should pass or merge.
 2. If `mech_status != "mech_pass"`, record the failure as evidence; if the cause is a fixable bug, config issue, or environment issue, message the same Algo Engineer (`send_message`) to fix and re-submit rather than abandoning the direction.
-3. **Decide whether the topic continues iterating, dethrones `main`, or stops** (no fixed round cap):
-   - **`[rubric_reject]` or `[insufficient]` (continue)**: message the same Algo Engineer (`send_message`) to keep iterating in its worktree on the verifier's specific blockers or sufficiency gaps, producing a new commit and fresh `exp_id` chained from `parent_exp_id`.
+3. **Shortfall attribution ladder & continuation decision** (no fixed round cap):
+   - **When actual gain falls significantly below grounded expected gain** (even if statistically `> 0`), do **NOT** immediately abandon the idea or auto-merge it as a routine win. Diagnose in strict causal order:
+     1. **Check implementation first**: audit for bugs, missing core mechanisms from the surveyed method, under-tuned parameters, or mismatched compute/hardware assumptions — if found, message the same Algo Engineer (`send_message`) to fix and re-verify before judging the direction.
+     2. **Check method-task fit**: once implementation fidelity is confirmed, determine whether the method hits a real structural ceiling under this task's scale or constraints.
+     3. **Challenge the expectation source itself**: interrogate whether the external survey/report relied on a weaker baseline, different protocol/compute regime, or questionable claims — or whether the local headroom estimate was wrong. Distill the verified root cause into a falsifiable `insight` in `insights.md` and correct `landscape.md`, then pivot rather than clinging to a capped direction.
+   - **`[rubric_reject]` or `[insufficient]` (continue or retire)**: message the same Algo Engineer (`send_message`) to fix implementation blockers/sufficiency gaps and re-verify, or retire with a clear `insight` once shortfall attribution confirms the direction is genuinely capped.
    - **`[rubric_pass]` on a `mainline` track (quick follow-up or `converged`)**: if `dev` still exposes obvious, simple improvements (a small bug, a clearly off parameter, or a straightforward `dev`-exposed issue), message the engineer for a quick follow-up fix and re-verify on the same branch. Otherwise mark the node `converged` in `topics.md` and route it to **Tiered Sign-Off (Section 5)**. Fork a child topic (`T<n>.<m>`) for distinct new ideas.
    - **`[rubric_pass]` on a `challenger` track (multi-round headroom review — do NOT prematurely kill or force-merge)**:
-     Run offline paired comparison against current `main` (`stats.py compare --repo . --cand <challenger_exp> --ref <main_exp>`) and judge **trajectory + remaining optimization headroom**:
-     - **Still has clear, reliable headroom (`incubating`)**: if the challenger is making strong round-over-round gains, winning complementary subsets of `dev`, and error analysis reveals concrete unexploited algorithmic levers, do NOT merge into `main` yet and do NOT kill it just because absolute score still trails `main`. Keep the worktree alive, record the verified checkpoint, and message the same Algo Engineer (`send_message`) to run the next major iteration chained from `<challenger_exp>`.
+     Run offline paired comparison against current `main` (`stats.py compare --repo . --cand <challenger_exp> --ref <main_exp>`) and judge **trajectory + remaining expected headroom toward the North-Star Target**:
+     - **Still has clear, reliable headroom (`incubating`)**: if the challenger is making strong round-over-round gains aligned with its expected trajectory, winning complementary subsets of `dev`, and error analysis reveals concrete unexploited algorithmic levers, do NOT merge into `main` yet and do NOT kill it just because absolute score still trails `main`. Keep the worktree alive, record the verified checkpoint, run targeted follow-up survey if needed, and message the same Algo Engineer (`send_message`) to run the next major iteration chained from `<challenger_exp>`.
      - **Ready to dethrone or compose with `main` (`converged`)**: once the challenger beats `main` outright (or beats `main` substantially as a clean Stage-2 / hybrid composition), mark `converged` and route it to **Section 5** to replace/upgrade `main`.
-     - **Exhausted headroom (`falsified`)**: only kill a `challenger` when multi-round evidence shows its improvement slope has flattened with **no credible algorithmic lever left** to catch or complement `main`. Mark `falsified` in `topics.md`, record the explicit ceiling/boundary in `insights.md` & `experiments.md`, and clean up the worktree.
-   - **`[cleanly_falsified]` (Tier 1 silent kill, `falsified`)**: do not merge into `main`; mark `falsified` in `topics.md`, clean up its worktree and branch (step 4), record the clear boundary in `insights.md` / `experiments.md`, and keep it off the executive briefing front page.
+     - **Exhausted headroom (`falsified`)**: kill a `challenger` once shortfall attribution confirms its mechanism has flattened far below expected headroom with **no credible algorithmic lever left** to catch or complement `main`. Mark `falsified` in `topics.md`, record the explicit ceiling/boundary & expectation-audit `insight` in `insights.md` & `experiments.md`, update `landscape.md`, and clean up the worktree.
+   - **`[cleanly_falsified]` (Tier 1 silent kill, `falsified`)**: do not merge into `main`; mark `falsified` in `topics.md`, clean up its worktree and branch (step 4), record the clear boundary & expectation-audit insight in `insights.md` / `experiments.md`, and keep it off the executive briefing front page.
    - **`[conflict]` (Tier 3 escalate, `conflict`)**: pause iteration and escalate the concrete trade-off or contradiction to the user via the executive briefing (Sections 5–6).
 4. **Worktree cleanup**: keep a topic's worktree alive while `active` or `incubating` (including multi-round challenger iterations and follow-up fixes). Once a topic is `falsified` or `merged`, remove the temporary worktree and branch (`git worktree remove` + `git branch -D`) and set `Branch / Worktree` in `topics.md` to `cleaned`. Permanent traceability stays in `refs/research/<exp_id>` (and the merge commit SHA on `main`).
 
@@ -106,17 +117,18 @@ Keep `.research/state/topics.md` as a concise **topic tree + branch/worktree ind
 | `T2` | `challenger` | `<new paradigm>` | `research-baseline` | `incubating` | `exp/t2-...` (`<wt_path>`) | `<exp_id>` (`[challenger-checkpoint]`, gap vs main) |
 ```
 
-Follow the index table with brief per-node `Scope` and current-state notes (`active` | `incubating` | `pending_rerun` | `converged` | `merged` | `falsified` | `conflict`). For `incubating` challengers, note the latest self-gain slope, gap/complementarity vs `main`, and remaining optimization headroom.
+Follow the index table with brief per-node `Scope`, `Expected Gain & Basis` (vs. remaining North-Star target gap), and current-state notes (`active` | `incubating` | `pending_rerun` | `converged` | `merged` | `falsified` | `conflict`). For `incubating` challengers, note the latest self-gain slope, gap/complementarity vs `main`, and remaining expected headroom.
 
 For **every** experiment branch, log `Rationale` and `Hypothesis` before dispatch, and fill `Result` and `Conclusion` right after verification (including failed or rejected runs):
 
 ```markdown
 ### E<n> <Short title> (`<exp_id>` | parent: `<parent_exp_id>` | branch: `exp/<topic>`)
 - **Problem / Track**: which abstracted research problem this targets
-- **Rationale (理由)**: why this design is worth testing (diagnostic evidence / literature basis / expected mechanism)
+- **Rationale (理由)**: why this design is worth testing (diagnostic evidence / targeted survey findings / expected mechanism)
+- **Expected Gain & Basis (预期收益与来源)**: expected improvement, theoretical headroom, share of remaining gap to North-Star target (or downstream direction unlocked), and explicit source (survey evidence or local ceiling calculation)
 - **Hypothesis (假设)**: specific falsifiable prediction on target metrics, latency/gates, and expected side effects
-- **Result**: `mech_status`, `review_status`, key metrics & CI vs parent
-- **Conclusion (结论)**: confirmed / falsified / inconclusive, root cause, and what follow-up it unlocks or rules out
+- **Result**: `mech_status`, `review_status`, key metrics & CI vs parent (and actual vs. expected gap)
+- **Conclusion (结论)**: confirmed / shortfall-attributed / falsified / inconclusive, root cause (implementation check → method fit → survey/basis reliability), and what follow-up or insight it unlocks or rules out
 ```
 
 Keep `insights.md` entries crisp and falsifiable:
@@ -145,8 +157,9 @@ Keep `insights.md` entries crisp and falsifiable:
    - **Tier 2 — Tech Leader Autonomous Merge (clean, minimal, non-architectural wins)**:
      Allowed ONLY when ALL conditions hold:
      1. Minimal, clean, non-architectural change (no model swap, no paradigm/protocol change, no major new subsystem/complexity tax);
-     2. Clean-context `research-verify` returned `[rubric_pass]` (rated Tier 2, with `dev` single-case spot-check and zero `.research/precedents.md` violations);
-     3. **Generalization gate**: if `.research/rubrics.md` configures an external blind holdout path, run the score-only holdout check first (skipping only for pure behavior-invariant engineering/speedups backed by unit tests):
+     2. Gain is commensurate with the stated expectation (a run whose gain is `> 0` yet far below expected gain must NOT auto-merge unless complexity tax is near-zero and shortfall attribution is complete);
+     3. Clean-context `research-verify` returned `[rubric_pass]` (rated Tier 2, with `dev` single-case spot-check and zero `.research/precedents.md` violations);
+     4. **Generalization gate**: if `.research/rubrics.md` configures an external blind holdout path (Regime A), run the score-only holdout check first (skipping only for pure behavior-invariant engineering/speedups backed by unit tests):
         ```bash
         python3 ~/.agents/skills/research-verify/scripts/verify.py run --repo . --commit <sha> --holdout <external_path>
         ```
@@ -154,8 +167,9 @@ Keep `insights.md` entries crisp and falsifiable:
      - **Merge procedure**: run `deslop` on the diff, merge the verified commit into `main` (if integration edits are required, re-run `verify.py` before finalizing), update `topics.md` (`Status: merged`, merge SHA), clean up the worktree/branch, and update the executive briefing (Section 6).
    - **Tier 3 — Escalate to User (and dynamically evolve `.research/precedents.md`)**:
      Pause and request user sign-off ONLY for:
-     1. A settled `challenger` replacing/dethroning `main` (unless pre-authorized in `decisions.md`), architectural/paradigm/model-family/interface shifts on `main`, protected-path edits, or hard-gate/contract revisions (`spec.json`);
-     2. Complex trade-offs (score gain with noticeable complexity/risk), counterintuitive phenomena, `dev`-vs-holdout contradictions, or `[conflict]` verdicts.
+     1. **Contract or target bottleneck** (highest-priority blocker, overriding continuous-autonomy grants): all feasible in-contract directions have negligible expected gain relative to the North-Star Target, while high-expectation directions require revising `.research/spec.json` / `.research/rubrics.md` / `eval/` or narrowing the target;
+     2. A settled `challenger` replacing/dethroning `main` (unless pre-authorized in `decisions.md`), architectural/paradigm/model-family/interface shifts on `main`, protected-path edits, or hard-gate/contract revisions (`spec.json`);
+     3. Complex trade-offs (score gain with noticeable complexity/risk), counterintuitive phenomena, `dev`-vs-holdout contradictions, or `[conflict]` verdicts.
      - When presenting Tier-3 items (both in chat and in iWiki): assume the user is a **cold reader lacking recent experiment context** — avoid project jargon, internal shorthand, raw code identifiers, and abstract labels. In chat, present **one topic at a time**; lead with a **concrete before-vs-after example** (e.g., actual old vs new input/output or behavior) so the change is obvious in 5 seconds, then cover in plain language: (1) what changed and why, (2) measured effect, stability & concrete example of any side effect/risk, (3) key trade-off or alternatives dropped, and (4) the concrete options to choose from. Keep diffs, run IDs, and granular ablation tables hidden unless asked.
      - **Dynamic Taste Calibration**: after the user resolves any Tier-3 decision (or overrides a Tier-2 autonomous merge), immediately distill the call into a concise `P<n>` entry in `.research/precedents.md` (`research-taste`) so future Tech Leader / Algo Engineer / Verifier decisions tighten toward the user's taste, and record settled rules/architecture decisions in `decisions.md` (`decision-log`).
 
